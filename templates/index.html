@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- acid-maze - Developed by acidvegas in HTML (https://github.com/acidvegas) -->
+<!-- templates/index.html -->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<meta name="theme-color" content="#07020c">
+	<title>ACID MAZE</title>
+	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Crect x='2' y='2' width='9' height='10' fill='%2336f0c8'/%3E%3Crect x='5' y='4' width='2' height='2' fill='%23fff'/%3E%3Crect x='9' y='4' width='2' height='2' fill='%23fff'/%3E%3Crect x='8' y='8' width='3' height='1' fill='%23fff'/%3E%3Crect x='6' y='0' width='1' height='2' fill='%23ff4fd8'/%3E%3C/svg%3E">
+	<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+	<div class="room">
+		<main class="cabinet">
+			<div class="side side-l" aria-hidden="true"></div>
+			<div class="side side-r" aria-hidden="true"></div>
+			<header class="marquee">
+				<svg id="marquee-svg" viewBox="0 0 400 76" preserveAspectRatio="xMidYMid meet" role="img" aria-label="ACID MAZE"></svg>
+			</header>
+			<div class="bezel">
+				<div class="bezel-strip" aria-hidden="true"><span>ONE PLAYER</span><span>INSERT COIN</span><span>ACID MAZE</span></div>
+				<div id="screen-wrap" class="screen-wrap crt">
+					<canvas id="screen" width="224" height="288"></canvas>
+					<div class="glass" aria-hidden="true"></div>
+				</div>
+			</div>
+			<div class="deck">
+				<svg class="stick" viewBox="0 0 80 80" aria-hidden="true">
+					<defs>
+						<radialGradient id="ball" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#ff9ee6"/><stop offset="0.45" stop-color="#ff2fd6"/><stop offset="1" stop-color="#5a0848"/></radialGradient>
+						<radialGradient id="base" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#2a2a38"/><stop offset="1" stop-color="#0a0a10"/></radialGradient>
+					</defs>
+					<ellipse cx="40" cy="62" rx="30" ry="11" fill="url(#base)" stroke="#2fe6ff" stroke-opacity="0.4"/>
+					<rect x="37" y="30" width="6" height="32" rx="3" fill="#b8b8c8"/>
+					<circle cx="40" cy="26" r="15" fill="url(#ball)"/>
+				</svg>
+				<div class="buttons">
+					<button class="arcade-btn coin" data-act="coin">COIN</button>
+					<button class="arcade-btn start" data-act="start">START</button>
+				</div>
+				<div class="toggles">
+					<button id="btn-mute" class="toggle" data-act="mute">SOUND ON</button>
+					<button id="btn-crt" class="toggle" data-act="crt">CRT ON</button>
+					<button id="btn-curve" class="toggle" data-act="curve">CURVE ON</button>
+				</div>
+			</div>
+			<div class="touch">
+				<div class="dpad">
+					<button class="pad up" data-dir="1" aria-label="up"></button>
+					<button class="pad left" data-dir="2" aria-label="left"></button>
+					<button class="pad right" data-dir="4" aria-label="right"></button>
+					<button class="pad down" data-dir="3" aria-label="down"></button>
+					<span class="hub"></span>
+				</div>
+				<div class="touch-btns">
+					<button class="arcade-btn coin" data-act="coin">COIN</button>
+					<button class="arcade-btn start" data-act="start">START</button>
+				</div>
+			</div>
+			<div class="kick">SWIPE OR USE THE PAD &middot; ARROWS / WASD ON A KEYBOARD</div>
+		</main>
+		<aside class="boards">
+			<h2>HALL OF FAME</h2>
+			<p class="verified">every score is replayed on the server from its input log</p>
+			<div id="board-tabs" class="tabs"></div>
+			<div class="range">
+				<button data-board-range="all">ALL TIME</button>
+				<button data-board-range="today">TODAY</button>
+			</div>
+			<div class="table-wrap">
+				<table>
+					<thead><tr><th>#</th><th>NAME</th><th>SCORE</th><th>LVL</th></tr></thead>
+					<tbody id="board-rows"></tbody>
+				</table>
+			</div>
+			<dl class="help">
+				<dt>MOVE</dt><dd>arrows, WASD, swipe, d-pad</dd>
+				<dt>COIN / START</dt><dd>C, Enter or Space</dd>
+				<dt>PAUSE</dt><dd>P</dd>
+				<dt>SOUND / CRT</dt><dd>M / V</dd>
+			</dl>
+		</aside>
+	</div>
+	<script src="{{ url_for('static', filename='core.js') }}"></script>
+	<script src="{{ url_for('static', filename='font.js') }}"></script>
+	<script src="{{ url_for('static', filename='render.js') }}"></script>
+	<script src="{{ url_for('static', filename='audio.js') }}"></script>
+	<script src="{{ url_for('static', filename='input.js') }}"></script>
+	<script src="{{ url_for('static', filename='main.js') }}"></script>
+</body>
+</html>
