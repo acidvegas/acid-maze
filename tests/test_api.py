@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -33,7 +34,7 @@ class ApiTests(unittest.TestCase):
 
 		run_id = os.urandom(16).hex()
 		conn   = sqlite3.connect(maze.DB_PATH)
-		conn.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, mode TEXT NOT NULL, twists TEXT NOT NULL, seed INTEGER NOT NULL, created REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0, score INTEGER, level INTEGER, ticks INTEGER, initials TEXT, finished REAL, day TEXT)')
+		maze.connect().close()
 		conn.execute('INSERT INTO runs (id, mode, twists, seed, created) VALUES (?, ?, ?, ?, ?)', (run_id, run['mode'], run.get('twists', ''), run['seed'], time.time() - age))
 		conn.commit()
 		conn.close()
@@ -47,6 +48,8 @@ class ApiTests(unittest.TestCase):
 		self.tmp     = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'data'))
 		maze.DB_PATH = os.path.join(self.tmp.name, 'test.db')
 		self.client  = maze.app.test_client()
+		maze.HITS.clear()
+		maze.SESSIONS.clear()
 		with open(FIXTURE) as fh:
 			self.recorded = json.load(fh)
 
@@ -66,6 +69,31 @@ class ApiTests(unittest.TestCase):
 		'''Remove the throwaway database.'''
 
 		self.tmp.cleanup()
+
+
+	def test_account_run_named(self):
+		'''In arcade mode a signed in player's run goes on the board under the account name, refuses initials and pushes stats.'''
+
+		pushed  = []
+		session = {'user_id': 7, 'username': 'alice', 'admin': False}
+		with unittest.mock.patch.object(maze.arcade, 'enabled', return_value=True), unittest.mock.patch.object(maze.arcade, 'session', return_value=session), unittest.mock.patch.object(maze, 'push_stats', side_effect=pushed.append):
+			run = self.client.post('/api/run', json={'mode': 'classic'}, headers={'X-Auth-Token': 'tok'}).get_json()
+			self.assertEqual(run['account'], 'alice')
+			conn = sqlite3.connect(maze.DB_PATH)
+			conn.execute('UPDATE runs SET seed = ?, created = ? WHERE id = ?', (self.recorded['seed'], time.time() - 3600, run['run_id']))
+			conn.commit()
+			conn.close()
+			body = self.submit(run['run_id'], self.recorded['inputs']).get_json()
+		self.assertEqual(body['account'], 'alice')
+		self.assertFalse(body['qualifies'])
+		self.assertEqual(pushed, [7])
+		self.assertEqual(self.client.post(f'/api/run/{run["run_id"]}/initials', json={'initials': 'ZZZ'}).status_code, 404)
+		board = self.client.get('/api/scores?mode=classic').get_json()['scores']
+		self.assertEqual((board[0]['name'], board[0]['guest']), ('alice', False))
+		main, stats = maze.arcade_stats(7)
+		self.assertEqual((main, stats['Games played'], stats['Highest level']), (self.recorded['clientScore'], 1, body['level']))
+		maze.delete_user(7)
+		self.assertEqual(self.client.get('/api/scores?mode=classic').get_json()['scores'], [])
 
 
 	def test_clock_check(self):
@@ -103,7 +131,8 @@ class ApiTests(unittest.TestCase):
 		self.assertEqual(self.client.post(f'/api/run/{run_id}/initials', json={'initials': 'acv'}).status_code, 200)
 		self.assertEqual(self.client.post(f'/api/run/{run_id}/initials', json={'initials': 'ZZZ'}).status_code, 404)
 		board = self.client.get('/api/scores?mode=classic&range=today').get_json()['scores']
-		self.assertEqual(board[0]['initials'], 'ACV')
+		self.assertEqual(board[0]['name'], 'ACV')
+		self.assertTrue(board[0]['guest'])
 		self.assertEqual(board[0]['score'], self.recorded['clientScore'])
 
 
@@ -136,6 +165,14 @@ class ApiTests(unittest.TestCase):
 		run_id = self.insert_run(self.recorded)
 		self.assertEqual(self.submit(run_id, self.recorded['inputs']).status_code, 200)
 		self.assertEqual(self.submit(run_id, self.recorded['inputs']).status_code, 409)
+
+
+	def test_run_rate_limit(self):
+		'''Starting runs is limited per address.'''
+
+		with unittest.mock.patch.dict(maze.LIMITS, {'run': (2, 600)}):
+			codes = [self.client.post('/api/run', json={'mode': 'classic'}).status_code for _ in range(3)]
+		self.assertEqual(codes, [200, 200, 429])
 
 
 	def test_start_run_validation(self):

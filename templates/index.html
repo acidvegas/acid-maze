@@ -4,13 +4,56 @@
 <html lang="en">
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="apple-mobile-web-app-title" content="ACID MAZE">
+	<meta name="application-name" content="ACID MAZE">
 	<meta name="theme-color" content="#07020c">
+	<meta name="color-scheme" content="dark">
 	<title>ACID MAZE</title>
-	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Crect x='2' y='2' width='9' height='10' fill='%2336f0c8'/%3E%3Crect x='5' y='4' width='2' height='2' fill='%23fff'/%3E%3Crect x='9' y='4' width='2' height='2' fill='%23fff'/%3E%3Crect x='8' y='8' width='3' height='1' fill='%23fff'/%3E%3Crect x='6' y='0' width='1' height='2' fill='%23ff4fd8'/%3E%3C/svg%3E">
-	<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+	<meta name="description" content="A retro maze chase arcade game. Eat every dot, dodge the Static Gang and get on the replay verified high score tables. Eight modes, free and open source.">
+	<link rel="canonical" href="{{ url }}">
+	<meta property="og:type" content="website">
+	<meta property="og:site_name" content="ACID MAZE">
+	<meta property="og:title" content="ACID MAZE">
+	<meta property="og:description" content="A retro maze chase arcade game. Eat every dot, dodge the Static Gang and get on the high score tables.">
+	<meta property="og:url" content="{{ url }}">
+	<meta property="og:image" content="{{ url }}static/og.png">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta property="og:image:alt" content="The ACID MAZE marquee with BYTE running from the Static Gang">
+	<meta property="og:locale" content="en_US">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:title" content="ACID MAZE">
+	<meta name="twitter:description" content="A retro maze chase arcade game. Eat every dot, dodge the Static Gang and get on the high score tables.">
+	<meta name="twitter:image" content="{{ url }}static/og.png">
+	<meta name="twitter:image:alt" content="The ACID MAZE marquee with BYTE running from the Static Gang">
+	<script type="application/ld+json">{{ jsonld|safe }}</script>
+	<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}?v={{ cache_v }}">
+	<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icon-192.png') }}?v={{ cache_v }}">
+	<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}?v={{ cache_v }}">
+	<link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}?v={{ cache_v }}">
+	<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ cache_v }}">
 </head>
-<body>
+<body data-arcade="{{ arcade_public_url }}">
+	<header class="topbar">
+		<div class="top-left">
+			<a id="arcade-link" class="top-btn" hidden>&lsaquo; ARCADE</a>
+			<span class="brand">ACID MAZE</span>
+		</div>
+		<div class="top-right">
+			<button id="btn-scores" class="top-btn" type="button">SCORES</button>
+			<a id="account-signin" class="top-btn" hidden>SIGN IN</a>
+			<button id="account-chip" class="top-btn chip" type="button" hidden><img id="account-avatar" class="avatar" alt=""><span id="account-name"></span></button>
+		</div>
+		<div id="account-menu" class="account-menu" hidden>
+			<p>signed in as <b id="account-menu-name"></b>. your scores go on the boards under this name and count on the arcade.</p>
+			<a id="account-settings" class="top-btn" target="_blank" rel="noopener">ACCOUNT</a>
+			<button id="account-logout" class="top-btn" type="button">SIGN OUT</button>
+		</div>
+	</header>
 	<div class="room">
 		<main class="cabinet">
 			<div class="side side-l" aria-hidden="true"></div>
@@ -36,37 +79,45 @@
 					<circle cx="40" cy="26" r="15" fill="url(#ball)"/>
 				</svg>
 				<div class="buttons">
-					<button class="arcade-btn coin" data-act="coin">COIN</button>
-					<button class="arcade-btn start" data-act="start">START</button>
+					<button class="arcade-btn coin" data-act="coin" type="button">COIN</button>
+					<button class="arcade-btn start" data-act="start" type="button">START</button>
 				</div>
 				<div class="toggles">
-					<button id="btn-mute" class="toggle" data-act="mute">SOUND ON</button>
-					<button id="btn-crt" class="toggle" data-act="crt">CRT ON</button>
-					<button id="btn-curve" class="toggle" data-act="curve">CURVE ON</button>
+					<button class="toggle desk-only" data-act="mute" data-toggle="mute" type="button">SOUND ON</button>
+					<button class="toggle" data-act="crt" data-toggle="crt" type="button">CRT ON</button>
+					<button class="toggle" data-act="curve" data-toggle="curve" type="button">CURVE ON</button>
+					<button class="toggle menu desk-only" data-act="menu" type="button">MENU</button>
 				</div>
 			</div>
-			<div class="touch">
-				<div class="dpad">
-					<button class="pad up" data-dir="1" aria-label="up"></button>
-					<button class="pad left" data-dir="2" aria-label="left"></button>
-					<button class="pad right" data-dir="4" aria-label="right"></button>
-					<button class="pad down" data-dir="3" aria-label="down"></button>
+			<div class="touch-ctl">
+				<div class="dpad" id="dpad">
+					<span class="pad up" data-dir="1"></span>
+					<span class="pad left" data-dir="2"></span>
+					<span class="pad right" data-dir="4"></span>
+					<span class="pad down" data-dir="3"></span>
 					<span class="hub"></span>
 				</div>
 				<div class="touch-btns">
-					<button class="arcade-btn coin" data-act="coin">COIN</button>
-					<button class="arcade-btn start" data-act="start">START</button>
+					<div class="round">
+						<button class="arcade-btn coin" data-act="coin" type="button">COIN</button>
+						<button class="arcade-btn start" data-act="start" type="button">START</button>
+					</div>
+					<div class="pills">
+						<button class="toggle menu" data-act="menu" type="button">MENU</button>
+						<button class="toggle" data-act="mute" data-toggle="mute" type="button">SOUND ON</button>
+					</div>
 				</div>
 			</div>
-			<div class="kick">SWIPE OR USE THE PAD &middot; ARROWS / WASD ON A KEYBOARD</div>
+			<div class="kick">ARROWS / WASD TO MOVE &middot; ESC TO PAUSE OR QUIT</div>
 		</main>
-		<aside class="boards">
+		<aside class="boards" id="boards">
+			<button id="boards-close" class="top-btn boards-close" type="button" aria-label="Close">CLOSE</button>
 			<h2>HALL OF FAME</h2>
 			<p class="verified">every score is replayed on the server from its input log</p>
 			<div id="board-tabs" class="tabs"></div>
 			<div class="range">
-				<button data-board-range="all">ALL TIME</button>
-				<button data-board-range="today">TODAY</button>
+				<button data-board-range="all" type="button">ALL TIME</button>
+				<button data-board-range="today" type="button">TODAY</button>
 			</div>
 			<div class="table-wrap">
 				<table>
@@ -74,19 +125,22 @@
 					<tbody id="board-rows"></tbody>
 				</table>
 			</div>
+			<p id="board-legend" class="legend" hidden><span class="acct">NAME</span> arcade account &middot; <span class="guest">ABC</span> guest initials</p>
 			<dl class="help">
 				<dt>MOVE</dt><dd>arrows, WASD, swipe, d-pad</dd>
 				<dt>COIN / START</dt><dd>C, Enter or Space</dd>
-				<dt>PAUSE</dt><dd>P</dd>
+				<dt>PAUSE</dt><dd>P or Esc</dd>
+				<dt>MENU</dt><dd>Esc while paused</dd>
 				<dt>SOUND / CRT</dt><dd>M / V</dd>
 			</dl>
 		</aside>
 	</div>
-	<script src="{{ url_for('static', filename='core.js') }}"></script>
-	<script src="{{ url_for('static', filename='font.js') }}"></script>
-	<script src="{{ url_for('static', filename='render.js') }}"></script>
-	<script src="{{ url_for('static', filename='audio.js') }}"></script>
-	<script src="{{ url_for('static', filename='input.js') }}"></script>
-	<script src="{{ url_for('static', filename='main.js') }}"></script>
+	<script src="{{ url_for('static', filename='core.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='font.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='render.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='audio.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='input.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='page.js') }}?v={{ cache_v }}"></script>
+	<script src="{{ url_for('static', filename='main.js') }}?v={{ cache_v }}"></script>
 </body>
 </html>

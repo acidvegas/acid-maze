@@ -1,4 +1,7 @@
-venv/
-data/
+# Python
 __pycache__/
 *.pyc
+.venv/
+
+# Runtime data (scores database and the run.sh log)
+data/

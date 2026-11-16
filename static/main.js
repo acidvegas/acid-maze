@@ -34,7 +34,8 @@
 	/* ---------- server ---------- */
 
 	function api(path, body) {
-		const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+		const headers = { 'X-Auth-Token': Page.token() };
+		const opt = body === undefined ? { headers: headers } : { method: 'POST', headers: Object.assign(headers, { 'Content-Type': 'application/json' }), body: JSON.stringify(body) };
 		return fetch(path, opt).then(function (r) {
 			return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
 		});
@@ -118,7 +119,7 @@
 		const mode = currentMode();
 		app.state = 'starting';
 		app.error = '';
-		api('/api/run', { mode: mode, twists: mode === 'custom' ? customTwists() : '' }).then(function (j) {
+		Page.ready().then(function () { return api('/api/run', { mode: mode, twists: mode === 'custom' ? customTwists() : '' }); }).then(function (j) {
 			app.run = j;
 			app.game = M.create({ mode: j.mode, seed: j.seed, twists: j.twists });
 			app.runs = [];
@@ -158,7 +159,8 @@
 	}
 
 	function afterVerify() {
-		if (app.result && app.result.qualifies) {
+		if (app.result && app.result.account) showBoard(app.run.mode, { name: app.result.account, score: app.result.score });
+		else if (app.result && app.result.qualifies) {
 			app.state = 'initials';
 			app.initials = ['A', 'A', 'A'];
 			app.initialsIdx = 0;
@@ -172,7 +174,7 @@
 		api('/api/run/' + run.run_id + '/initials', { initials: name }).catch(function () { return null; }).then(function () {
 			return Promise.all([loadBoard(run.mode, 'all'), loadBoard(run.mode, 'today')]);
 		}).then(refreshPanel);
-		showBoard(run.mode, { initials: name, score: app.result.score });
+		showBoard(run.mode, { name: name, score: app.result.score });
 	}
 
 	function showBoard(mode, highlight) {
@@ -187,6 +189,21 @@
 		app.state = 'attract';
 		app.at = 0;
 		app.game = null;
+		app.paused = false;
+		Sfx.setSiren('off');
+	}
+
+	/* MENU / Esc: pauses a run first, quits it on the second press (unsubmitted), and backs out of every other screen */
+	function onMenu() {
+		if (app.state === 'play') {
+			if (!app.paused) setPaused(true);
+			else { app.run = null; toAttract(); }
+		} else if (app.state !== 'attract' && app.state !== 'starting') toAttract();
+	}
+
+	function setPaused(on) {
+		if (app.state !== 'play') return;
+		app.paused = on;
 		Sfx.setSiren('off');
 	}
 
@@ -208,6 +225,7 @@
 
 	function onStart() {
 		Sfx.unlock();
+		if (app.state === 'play' && app.paused) { setPaused(false); return; }
 		if (app.state === 'attract' || app.state === 'board') { onCoin(); return; }
 		if (app.state === 'select') {
 			if (currentMode() === 'custom' && app.customSel > 0) {
@@ -387,21 +405,22 @@
 		R.drawHud(null, hiFor(mode), app.t);
 		Font.center(x, title || 'TOP SCORES', 32, '#ff4fd8');
 		Font.center(x, R.MODE_NAMES[mode], 44, '#3ff0ff');
-		Font.draw(x, 'RANK  SCORE  NAME', 32, 64, '#888aa8');
+		Font.draw(x, 'RANK  SCORE  NAME', 8, 64, '#888aa8');
 		const rows = (app.boards[mode + ':all'] || []).slice(0, 10);
 		const colors = ['#ffd34a', '#c9c3e6', '#ff8a1e', '#ffffff'];
 		const suf = ['ST', 'ND', 'RD'];
 		if (!rows.length) Font.center(x, 'NO SCORES YET', 120, '#ffffff');
 		rows.forEach(function (r, i) {
 			const y = 82 + i * 16;
-			const mine = highlight && r.initials === highlight.initials && r.score === highlight.score;
-			const col = mine ? (blink(8) ? '#36f0c8' : '#ffffff') : colors[Math.min(i, 3)];
+			const mine = highlight && r.name === highlight.name && r.score === highlight.score;
+			const col = mine ? (blink(8) ? '#36f0c8' : '#ffffff') : (Page.arcade && r.guest ? '#6f6a90' : colors[Math.min(i, 3)]);
 			const rank = (i + 1) + (suf[i] || 'TH');
-			Font.draw(x, rank, 32 + (4 - rank.length) * 8, y, col);
+			Font.draw(x, rank, 8 + (4 - rank.length) * 8, y, col);
 			const s = String(r.score);
-			Font.draw(x, s, 136 - s.length * 8, y, col);
-			Font.draw(x, r.initials, 160, y, col);
+			Font.draw(x, s, 104 - s.length * 8, y, col);
+			Font.draw(x, r.name.toUpperCase().slice(0, 13), 112, y, col);
 		});
+		if (Page.arcade && rows.length) Font.center(x, 'GREY = GUEST INITIALS', 244, '#6f6a90');
 		if (app.state === 'attract' && blink(30)) Font.center(x, 'INSERT COIN', 260, '#ffd34a');
 		if (app.state === 'board') Font.center(x, 'PRESS START', 260, blink(30) ? '#ffd34a' : '#888aa8');
 	}
@@ -492,9 +511,11 @@
 		else if (app.state === 'play' || app.state === 'preview') {
 			R.game(app.game, app.t, hiFor(app.run.mode), R.MODE_NAMES[app.run.mode]);
 			if (app.paused) {
-				x.fillStyle = 'rgba(0,0,0,0.6)';
-				x.fillRect(0, 120, 224, 30);
-				Font.center(x, 'PAUSED', 131, '#ffd34a');
+				x.fillStyle = 'rgba(0,0,0,0.75)';
+				x.fillRect(0, 112, 224, 52);
+				Font.center(x, 'PAUSED', 118, '#ffd34a');
+				Font.center(x, 'START TO RESUME', 134, '#ffffff');
+				Font.center(x, 'MENU OR ESC TO QUIT', 148, '#ff4fd8');
 			}
 		} else if (app.state === 'verify') drawVerify(x);
 		else if (app.state === 'initials') drawInitials(x);
@@ -514,9 +535,13 @@
 			if (!rows.length) body.innerHTML = '<tr><td colspan="4" class="empty">no scores yet. be the first.</td></tr>';
 			rows.forEach(function (r, i) {
 				const tr = document.createElement('tr');
-				[String(i + 1), r.initials, String(r.score), String(r.level)].forEach(function (v) {
+				[String(i + 1), r.name, String(r.score), String(r.level)].forEach(function (v, n) {
 					const td = document.createElement('td');
 					td.textContent = v;
+					if (n === 1 && Page.arcade) {
+						td.className = r.guest ? 'guest' : 'acct';
+						if (r.guest) td.insertAdjacentHTML('beforeend', '<span class="tag">GUEST</span>');
+					}
 					tr.appendChild(td);
 				});
 				if (r.twists) tr.title = r.twists;
@@ -539,6 +564,12 @@
 		document.querySelectorAll('[data-board-range]').forEach(function (b) {
 			b.addEventListener('click', function () { panelRange = b.dataset.boardRange; refreshPanel(); });
 		});
+		document.getElementById('btn-scores').addEventListener('click', function () { // the board overlay on narrow screens
+			setPaused(true);
+			document.body.classList.add('show-boards');
+			refreshPanel();
+		});
+		document.getElementById('boards-close').addEventListener('click', function () { document.body.classList.remove('show-boards'); });
 		refreshPanel();
 		setInterval(refreshPanel, 60000);
 	}
@@ -549,10 +580,10 @@
 			localStorage.setItem('acid-maze-curve', app.curve ? '1' : '0');
 		} catch (e) { /* storage blocked */ }
 		R.setCrt(app.crt, app.curve);
-		const set = function (id, on, label) { const el = document.getElementById(id); if (el) { el.classList.toggle('on', on); el.textContent = label + (on ? ' ON' : ' OFF'); } };
-		set('btn-mute', !Sfx.isMuted(), 'SOUND');
-		set('btn-crt', app.crt, 'CRT');
-		set('btn-curve', app.curve, 'CURVE');
+		const set = function (key, on, label) { document.querySelectorAll('[data-toggle="' + key + '"]').forEach(function (el) { el.classList.toggle('on', on); el.textContent = label + (on ? ' ON' : ' OFF'); }); };
+		set('mute', !Sfx.isMuted(), 'SOUND');
+		set('crt', app.crt, 'CRT');
+		set('curve', app.curve, 'CURVE');
 	}
 
 	/* ---------- marquee: the title drawn in our own bitmap font as SVG pixels ---------- */
@@ -581,22 +612,26 @@
 	function boot() {
 		const screen = document.getElementById('screen');
 		R.init(screen);
+		Page.init();
 		buildMarquee();
+		app.crt = !Page.touch(); // the CRT pass is slow on phones, so it starts off there
 		try {
-			app.crt = localStorage.getItem('acid-maze-crt') !== '0';
-			app.curve = localStorage.getItem('acid-maze-curve') !== '0';
+			const crt = localStorage.getItem('acid-maze-crt'), curve = localStorage.getItem('acid-maze-curve');
+			if (crt !== null) app.crt = crt !== '0';
+			if (curve !== null) app.curve = curve !== '0';
 		} catch (e) { /* storage blocked */ }
 		Input.init(document.getElementById('screen-wrap'));
 		Input.on('coin', onCoin);
 		Input.on('start', onStart);
 		Input.on('tap', onStart);
+		Input.on('menu', onMenu);
 		Input.on('char', onChar);
-		Input.on('erase', function () { if (app.state === 'initials' && app.initialsIdx > 0) app.initialsIdx--; });
+		Input.on('erase', function () { if (app.state === 'initials') { if (app.initialsIdx > 0) app.initialsIdx--; } else onMenu(); });
 		Input.on('mute', function () { Sfx.setMuted(!Sfx.isMuted()); syncToggles(); });
 		Input.on('crt', function () { app.crt = !app.crt; syncToggles(); });
 		Input.on('curve', function () { app.curve = !app.curve; syncToggles(); });
-		Input.on('pause', function () { if (app.state === 'play') { app.paused = !app.paused; Sfx.setSiren('off'); } });
-		Input.on('back', function () { if (app.state === 'select' || app.state === 'board') toAttract(); });
+		Input.on('pause', function () { setPaused(!app.paused); });
+		document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') setPaused(true); });
 		syncToggles();
 		initPanel();
 		M.MODES.forEach(function (m) { loadBoard(m, 'all'); });

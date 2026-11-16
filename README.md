@@ -1,8 +1,20 @@
 # ACID MAZE
 
+## Live: [maze.acid.vegas](https://maze.acid.vegas)
+
 A retro maze chase arcade game for the browser. Eat every dot, grab a power pill to turn the tables, and stay away from the Static Gang. It looks and sounds like an early 80s cabinet *(low resolution pixels, CRT glow, chiptune effects)* but the hero, the chasers, the mazes, the bonus items and every sound are original.
 
 Every score on the leaderboard is verified: the browser records the input of every tick, and the server replays that log through the exact same simulation code before it stores anything.
+
+## Features
+
+- Eight modes, each with its own all time and today leaderboard
+- Every score is replayed on the server before it is stored, so a tampered run can't get on the board
+- Fits any screen with no scrolling: desktop, laptop, tablet, and phones held either way
+- Phones get a big on-screen d-pad, swipe controls and coin, start, menu and sound buttons. The CRT shader starts off there *(it is slow on phone GPUs)* and can be turned back on
+- MENU or Esc pauses a run, and pressing it again quits back to the title without submitting
+- Installs to the home screen as an app
+- Optional acid-arcade accounts: signed in players are ranked under their account name and their best scores show on the arcade. Guests still play and enter 3 initials
 
 ## The cast
 
@@ -44,40 +56,78 @@ Also in the game: tunnels, bonus items *(chip, battery, floppy, cassette, joysti
 |--------------|-------------------------------------------------------|
 | Move         | arrows or WASD *(turns are buffered, so press early)* |
 | Coin / start | C, Enter or Space                                     |
-| Pause        | P                                                     |
+| Pause        | P or Esc                                              |
+| Quit to menu | Esc or MENU while paused                              |
 | Sound        | M                                                     |
 | CRT effect   | V *(curvature has its own button)*                    |
 
-On a phone you can swipe on the screen or use the on screen d-pad and buttons.
+On a phone you can swipe anywhere on the cabinet or use the on screen d-pad and buttons.
 
 ## How it works
 
 - `static/core.js` is the whole game simulation. It runs on a fixed 60 Hz tick, uses integer fixed point math and a seeded PRNG, and never touches `Date` or `Math.random`, so the same seed and inputs always give the same game.
-- The browser loads the core plus `font.js` *(hand drawn bitmap font)*, `render.js` *(224x288 canvas with a WebGL CRT pass)*, `audio.js` *(Web Audio synth)*, `input.js` and `main.js`.
+- The browser loads the core plus `font.js` *(hand drawn bitmap font)*, `render.js` *(224x288 canvas with a WebGL CRT pass)*, `audio.js` *(Web Audio synth)*, `input.js`, `page.js` *(fits the cabinet to the screen, arcade account button)* and `main.js`.
 - `POST /api/run` returns a server chosen seed and a single use run id. When the game ends the browser posts the run length encoded input log to `/api/run/<id>/submit`. The server replays it with QuickJS *(`replay.js`, run as a subprocess with time and memory limits)* and stores the score the replay produced. Unknown ids, reused ids, oversized logs, logs that stop before game over, and logs longer than the time since the run started are all refused.
-- Scores live in SQLite at `data/maze.db`.
+- Scores live in SQLite at `data/maze.db` *(`MAZE_DB`)*. Starting runs and submitting them are limited per address, and runs that never finish are pruned after 4 hours.
 
-## Setup
-
-You need Python 3.12+ and QuickJS *(`qjs`, the Debian/Ubuntu package is `quickjs`)*.
+## Running with Docker
 
 ```sh
-python3 -m venv venv
-venv/bin/pip install -r requirements.txt
+./setup.sh
+```
+
+This builds the `acidmaze` image *(Alpine with the `quickjs` package for the replay)* and starts a container bound to `127.0.0.1:20022` with the `acidmaze_data` volume mounted at `/data`.
+
+| Variable          | Default        | What it does                                                                                                                                  |
+|-------------------|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| `MAZE_BIND`       | `127.0.0.1`    | Address the port is published on                                                                                                              |
+| `MAZE_PROXIES`    | `0`            | Number of reverse proxies in front of the app, so the per address limits see the real client. `setup.sh` sets `1` for nginx                   |
+| `MAZE_PUBLIC_URL` |                | Main address of the site, e.g. `https://maze.acid.vegas`. Canonical links, share cards, robots.txt and the sitemap use it instead of the host |
+| `MAZE_DB`         | `data/maze.db` | Path of the scores database *(`/data/maze.db` in the container)*                                                                              |
+| `MAZE_QJS`        | `/usr/bin/qjs` | Path of the QuickJS binary used for the replay                                                                                                |
+
+Don't set `MAZE_PROXIES` when the app is reached directly, since anyone could then fake their address with an `X-Forwarded-For` header.
+
+## acid-arcade-db
+
+Without `ARCADE_URL` the game has no accounts and every score is saved under 3 initials. Setting it connects the game to acid-arcade-db. Players signed in on any acid-arcade site are signed in here too *(the shared `arcade_sso` cookie)*, the page header gets a sign in button and an arcade link, and their runs go on the boards under their account name. Guest runs still go on the same boards with initials, shown in grey and tagged as guests. After each account run the game sends the player's Classic best *(the arcade leaderboard number)*, their best in every other mode, games played and highest level to their arcade profile. Renames and deleted accounts are picked up every minute, and deleting an account removes its runs.
+
+| Variable            | Default                   | What it does                                                                                       |
+|---------------------|---------------------------|----------------------------------------------------------------------------------------------------|
+| `ARCADE_URL`        |                           | Internal acid-arcade-db address, e.g. `http://acid-arcade-db:20021`                                |
+| `ARCADE_PUBLIC_URL` | `https://arcade.{domain}` | Public site, for sign in, profile pictures and account settings *(`{domain}` is the player's parent domain)* |
+| `ARCADE_GAME`       |                           | This game's slug in acid-arcade-db. `setup.sh` sets it to `maze`                                   |
+| `ARCADE_KEY`        |                           | This game's key, needed when acid-arcade-db has `ARCADE_GAME_KEYS` set                             |
+
+```sh
+ARCADE_URL=http://acid-arcade-db:20021 ARCADE_KEY=... MAZE_PUBLIC_URL=https://maze.acid.vegas ./setup.sh
+```
+
+## Running without Docker
+
+You need Python 3.12+ and QuickJS *(`qjs`, the Debian/Ubuntu and Alpine package is `quickjs`)*.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ./run.sh
 ```
 
-`run.sh` (re)starts gunicorn detached on `127.0.0.1:20004`, writing its log to `data/server.log`. Set `MAZE_HOST` and `MAZE_PORT` to bind somewhere else. For a quick local run, `venv/bin/python app.py` serves on `127.0.0.1:20004`.
+`run.sh` (re)starts gunicorn detached on `127.0.0.1:20004`, writing its log to `data/server.log`. Set `MAZE_HOST` and `MAZE_PORT` to bind somewhere else. For a quick local run, `.venv/bin/python app.py` serves on `127.0.0.1:20004`.
 
 ## Tests
 
 ```sh
 qjs --std tests/test_core.js
-venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-The core test validates every maze *(symmetric, connected, no dead ends)*, 60 procedural mazes, and checks that every mode is deterministic. The API tests replay a run recorded in the browser and expect the same score, and check that tampered, reused, unknown, incomplete and oversized submissions are handled.
+The core test validates every maze *(symmetric, connected, no dead ends)*, 60 procedural mazes, and checks that every mode is deterministic. The API tests replay a run recorded in the browser and expect the same score, and check that tampered, reused, unknown, incomplete and oversized submissions are handled, plus account runs in arcade mode and the rate limit.
 
 ## License
 
 ISC, see [LICENSE](LICENSE).
+
+---
+
+###### Mirrors: [SuperNETs](https://git.supernets.org/acidvegas/) • [GitHub](https://github.com/acidvegas/) • [GitLab](https://gitlab.com/acidvegas/) • [Codeberg](https://codeberg.org/acidvegas/)
