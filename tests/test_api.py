@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -76,7 +77,7 @@ class ApiTests(unittest.TestCase):
 
 		pushed  = []
 		session = {'user_id': 7, 'username': 'alice', 'admin': False}
-		with unittest.mock.patch.object(maze.arcade, 'enabled', return_value=True), unittest.mock.patch.object(maze.arcade, 'session', return_value=session), unittest.mock.patch.object(maze, 'push_stats', side_effect=pushed.append):
+		with unittest.mock.patch.object(maze.arcade, 'enabled', return_value=True), unittest.mock.patch.object(maze.arcade, 'session', return_value=session), unittest.mock.patch.object(maze, 'push_stats', side_effect=pushed.append), unittest.mock.patch.object(maze, 'push_run'):
 			run = self.client.post('/api/run', json={'mode': 'classic'}, headers={'X-Auth-Token': 'tok'}).get_json()
 			self.assertEqual(run['account'], 'alice')
 			conn = sqlite3.connect(maze.DB_PATH)
@@ -94,6 +95,28 @@ class ApiTests(unittest.TestCase):
 		self.assertEqual((main, stats['Games played'], stats['Highest level']), (self.recorded['clientScore'], 1, body['level']))
 		maze.delete_user(7)
 		self.assertEqual(self.client.get('/api/scores?mode=classic').get_json()['scores'], [])
+
+
+	def test_account_run_reports_activity(self):
+		'''A signed in player's replayed run is reported as a run activity with the server's score, a guest's is not and a failed report is only logged.'''
+
+		reported = threading.Event()
+		session  = {'user_id': 8, 'username': 'bob', 'admin': False}
+		with unittest.mock.patch.object(maze.arcade, 'enabled', return_value=True), unittest.mock.patch.object(maze.arcade, 'session', return_value=session), unittest.mock.patch.object(maze, 'push_stats'), unittest.mock.patch.object(maze.arcade, 'activity', side_effect=lambda *a: reported.set()) as activity:
+			run = self.client.post('/api/run', json={'mode': 'classic'}, headers={'X-Auth-Token': 'tok'}).get_json()
+			conn = sqlite3.connect(maze.DB_PATH)
+			conn.execute('UPDATE runs SET seed = ?, created = ? WHERE id = ?', (self.recorded['seed'], time.time() - 3600, run['run_id']))
+			conn.commit()
+			conn.close()
+			body = self.submit(run['run_id'], self.recorded['inputs']).get_json()
+			self.assertTrue(reported.wait(5))
+			activity.assert_called_once_with(8, 'run', run['run_id'], '127.0.0.1', {'mode': 'classic', 'score': self.recorded['clientScore'], 'level': body['level']})
+			activity.reset_mock()
+			self.submit(self.insert_run(self.recorded), self.recorded['inputs'])
+			activity.assert_not_called()
+		with unittest.mock.patch.object(maze.arcade, 'enabled', return_value=True), unittest.mock.patch.object(maze.arcade, 'activity', side_effect=maze.arcade.ArcadeDown('refused')), unittest.mock.patch.object(maze.threading, 'Thread', side_effect=lambda target, daemon: unittest.mock.Mock(start=target)), unittest.mock.patch('builtins.print') as log:
+			maze.push_run(8, 'r', 'classic', 10, 1, '127.0.0.1')
+		self.assertIn('arcade activity failed', log.call_args.args[0])
 
 
 	def test_clock_check(self):

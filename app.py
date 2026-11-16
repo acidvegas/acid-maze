@@ -450,9 +450,34 @@ def post_submit(run_id: str):
 	if row['user_id']:
 		account = (conn.execute('SELECT username FROM users WHERE id = ?', (row['user_id'],)).fetchone() or {'username': None})['username']
 		push_stats(row['user_id'])
+		push_run(row['user_id'], run_id, row['mode'], result['score'], result['level'], request.remote_addr)
 	rank_all   = conn.execute('SELECT COUNT(*) FROM runs WHERE mode = ? AND score > ?', (row['mode'], result['score'])).fetchone()[0] + 1
 	rank_today = conn.execute('SELECT COUNT(*) FROM runs WHERE mode = ? AND day = ? AND score > ?', (row['mode'], day, result['score'])).fetchone()[0] + 1
 	return jsonify(score=result['score'], level=result['level'], ticks=result['ticks'], rank_all=rank_all, rank_today=rank_today, account=account, qualifies=not row['user_id'] and result['score'] > 0 and min(rank_all, rank_today) <= 100)
+
+
+def push_run(user_id: int, run_id: str, mode: str, score: int, level: int, ip: str):
+	'''
+	Report a finished account run to acid-arcade-db for casino rewards in the background. Does nothing in standalone mode.
+
+	:param user_id: acid-arcade-db user id
+	:param run_id: the run id, so the run is only counted once
+	:param mode: game mode
+	:param score: the score the server replay produced
+	:param level: the level the server replay reached
+	:param ip: the player's address
+	'''
+
+	if not arcade.enabled():
+		return
+
+	def push():
+		try:
+			arcade.activity(user_id, 'run', run_id, ip, {'mode': mode, 'score': score, 'level': level})
+		except Exception as e:
+			print(f'arcade activity failed for user {user_id}: {e}')
+
+	threading.Thread(target=push, daemon=True).start()
 
 
 def push_stats(user_id: int):
