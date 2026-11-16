@@ -122,7 +122,7 @@ def arcade_session(token: str) -> dict:
 
 def arcade_stats(user_id: int) -> tuple:
 	'''
-	Return (main, stats) for a player's arcade summary: the Classic best is the main stat.
+	Return (main, stats) for a player's arcade summary: the best score in any mode is the main stat.
 
 	:param user_id: acid-arcade-db user id
 	'''
@@ -137,7 +137,7 @@ def arcade_stats(user_id: int) -> tuple:
 	for mode in MODES[1:]:
 		if mode in bests:
 			stats[f'{MODE_NAMES[mode]} best'] = bests[mode]
-	return stats['Classic best'], stats
+	return max(bests.values(), default=0), stats
 
 
 @app.post('/auth/logout')

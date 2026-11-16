@@ -121,6 +121,8 @@
 		app.error = '';
 		Page.ready().then(function () { return api('/api/run', { mode: mode, twists: mode === 'custom' ? customTwists() : '' }); }).then(function (j) {
 			app.run = j;
+			panelMode = j.mode; // the Hall of Fame follows the mode being played
+			refreshPanel();
 			app.game = M.create({ mode: j.mode, seed: j.seed, twists: j.twists });
 			app.runs = [];
 			app.result = null;
