@@ -6,7 +6,7 @@
 const Render = (function () {
 	'use strict';
 
-	const W = 224, H = 288, OY = 24;
+	const W = 224, H = 288, OY = 24, SS = 4; // SS: supersampling, the low canvas is SS times the logical size
 	const M = MazeCore;
 
 	const CAST = {
@@ -148,24 +148,29 @@ const Render = (function () {
 		return c;
 	}
 
-	/* BYTE, our hero: a cube critter with a box jaw. frame 0..3, faces right, flipped for left */
+	/* BYTE, our hero: static/hero.png, drawn at full detail on the supersampled canvas. The jaw (everything below
+	   the mouth) slides up to chomp: frame 0 is shut, frame 2 is the picture as drawn. 16x16 logical, flipped for left */
+	const FACE = new Image(), JAW_Y = 148, JAW = [23, 12, 0, 12];
+	FACE.src = 'static/hero.png';
+
 	function heroSprite(frame, look, tint) {
-		const key = 'hero' + frame + look + (tint || '');
+		const key = 'hero' + frame + (tint || '');
 		if (cache[key]) return cache[key];
-		const c = canvas(13, 13), x = c.getContext('2d'), shape = SHAPES.hero;
-		const body = tint || '#36f0c8';
-		const map = shape.map.map(function (row, i) { return frame % 2 && shape.alt[i] ? shape.alt[i] : row; });
-		plotMap(x, map, { X: body, D: shade(body, 0.45), A: '#ff4fd8' });
-		const open = [0, 1, 2, 1][frame % 4];
-		if (open === 0) { x.fillStyle = shade(body, 0.45); x.fillRect(8, 8, 3, 1); }
-		else {
-			x.fillStyle = '#ffffff';
-			x.fillRect(8, 8 - open, 3, 1);
-			x.fillRect(8, 8 + open, 3, 1);
-			x.fillStyle = '#3a0618';
-			x.fillRect(8, 9 - open, 3, open * 2 - 1);
+		const c = canvas(16 * SS, 16 * SS);
+		c.logical = 16;
+		if (!FACE.complete || !FACE.naturalWidth) return c;
+		const n = FACE.naturalWidth, d = JAW[frame % 4], f = canvas(n, n), x = f.getContext('2d');
+		x.drawImage(FACE, 0, 0, n, JAW_Y, 0, 0, n, JAW_Y);
+		x.drawImage(FACE, 0, JAW_Y + d, n, n - JAW_Y - d, 0, JAW_Y, n, n - JAW_Y - d);
+		if (tint) {
+			const img = x.getImageData(0, 0, n, n), px = img.data, rgb = hexRgb(tint);
+			for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] < 100) { px[i] = rgb[0]; px[i + 1] = rgb[1]; px[i + 2] = rgb[2]; }
+			x.putImageData(img, 0, 0);
 		}
-		pupils(x, shape.eyes, look === M.UP || look === M.DOWN ? look : M.RIGHT, false, '#10202a');
+		const cx = c.getContext('2d');
+		cx.imageSmoothingEnabled = true;
+		cx.imageSmoothingQuality = 'high';
+		cx.drawImage(f, 0, 0, c.width, c.height);
 		cache[key] = c;
 		return c;
 	}
@@ -280,11 +285,13 @@ const Render = (function () {
 	function drawSprite(img, x, y, flip, alpha) {
 		lx.save();
 		if (alpha !== undefined) lx.globalAlpha = alpha;
+		const w = img.logical || img.width, o = w >> 1;
+		y -= (w - 13) >> 1;
 		if (flip) {
-			lx.translate(x + 7, y);
+			lx.translate(x + o + 1, y);
 			lx.scale(-1, 1);
-			lx.drawImage(img, 0, 0);
-		} else lx.drawImage(img, x - 6, y);
+			lx.drawImage(img, 0, 0, w, w);
+		} else lx.drawImage(img, x - o, y, w, w);
 		lx.restore();
 	}
 
@@ -303,15 +310,16 @@ const Render = (function () {
 		const p = (k - 30) / 90;
 		if (p >= 1) return;
 		const img = heroSprite(0, M.RIGHT);
-		const ix = img.getContext('2d').getImageData(0, 0, 13, 13).data;
-		for (let py = 0; py < 13; py++) for (let px = 0; px < 13; px++) {
-			const a = ix[(py * 13 + px) * 4 + 3];
+		const S = img.width, ix = img.getContext('2d').getImageData(0, 0, S, S).data, q = (img.logical || S) / S, o = (img.logical || S) >> 1;
+		for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+			const a = ix[(py * S + px) * 4 + 3];
 			if (!a) continue;
 			const n = ((px * 73 + py * 151 + 7) % 97) / 97;
 			if (n < p) continue;
 			const fall = Math.round(p * p * 18 * (0.5 + n));
-			lx.fillStyle = n < p + 0.12 ? '#ffffff' : 'rgb(' + ix[(py * 13 + px) * 4] + ',' + ix[(py * 13 + px) * 4 + 1] + ',' + ix[(py * 13 + px) * 4 + 2] + ')';
-			lx.fillRect(x - 6 + px + Math.round((px - 6) * p * 1.5), y - 6 + py + fall, 1, 1);
+			const i = (py * S + px) * 4;
+			lx.fillStyle = n < p + 0.12 ? '#ffffff' : 'rgb(' + ix[i] + ',' + ix[i + 1] + ',' + ix[i + 2] + ')';
+			lx.fillRect(x - o + px * q + (px * q - o) * p * 1.5, y - o + py * q + fall, q, q);
 		}
 	}
 
@@ -411,7 +419,7 @@ const Render = (function () {
 		Font.draw(lx, his, 136 - his.length * 8, 9, '#ffffff');
 		if (label) Font.draw(lx, label, W - 4 - label.length * 8, 9, '#3ff0ff');
 		if (!g) return;
-		for (let i = 0; i < Math.min(g.lives - 1, 5); i++) lx.drawImage(heroSprite(1, M.RIGHT), 8 + i * 15, H - 15);
+		for (let i = 0; i < Math.min(g.lives - 1, 5); i++) lx.drawImage(heroSprite(1, M.RIGHT), 8 + i * 17, H - 16, 16, 16);
 		let x = W - 14;
 		for (let l = g.level; l >= Math.max(1, g.level - 6); l--) {
 			lx.drawImage(itemSprite(M.bonusFor(l)[0]), x, H - 13);
@@ -607,8 +615,9 @@ const Render = (function () {
 
 	function init(display) {
 		out = display;
-		low = canvas(W, H);
+		low = canvas(W * SS, H * SS);
 		lx = low.getContext('2d');
+		lx.scale(SS, SS);
 		lx.imageSmoothingEnabled = false;
 		if (!initGL()) ctx2d = out.getContext('2d');
 		resize();

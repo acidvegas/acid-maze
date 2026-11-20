@@ -11,7 +11,7 @@ Every score on the leaderboard is verified: the browser records the input of eve
 - Eight modes, each with its own all time and today leaderboard
 - Every score is replayed on the server before it is stored, so a tampered run can't get on the board
 - Fits any screen with no scrolling: desktop, laptop, tablet, and phones held either way
-- Phones get a big on-screen d-pad, swipe controls and coin, start, menu and sound buttons. The CRT shader starts off there *(it is slow on phone GPUs)* and can be turned back on
+- Phones get a floating joystick that appears wherever your thumb lands, and coin, start, menu and sound buttons. The CRT shader starts off there *(it is slow on phone GPUs)* and can be turned back on
 - MENU or Esc pauses a run, and pressing it again quits back to the title without submitting
 - Installs to the home screen as an app
 - Optional acid-arcade accounts: signed in players are ranked under their account name and their best scores show on the arcade. Guests still play and enter 3 initials
@@ -61,7 +61,7 @@ Also in the game: tunnels, bonus items *(chip, battery, floppy, cassette, joysti
 | Sound        | M                                                     |
 | CRT effect   | V *(curvature has its own button)*                    |
 
-On a phone you can swipe anywhere on the cabinet or use the on screen d-pad and buttons.
+On a phone, put your thumb down anywhere and slide to steer: the joystick follows your thumb, so you can roll straight into a new direction. A quick flick works too, and a tap on the screen starts a game.
 
 ## How it works
 

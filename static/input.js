@@ -1,7 +1,7 @@
 // acid-maze - Developed by acidvegas in JavaScript (https://github.com/acidvegas)
 // static/input.js
 
-/* acid-maze - keyboard, swipe and on-screen d-pad input with a sticky direction buffer */
+/* acid-maze - keyboard and floating touch joystick input with a sticky direction buffer */
 
 const Input = (function () {
 	'use strict';
@@ -27,56 +27,51 @@ const Input = (function () {
 		emit('dir', d);
 	}
 
-	/* the d-pad reads the angle from its center, so a thumb can roll between directions without lifting */
-	function initPad(pad) {
-		let held = 0, id = null;
-		const light = function (d) { pad.querySelectorAll('[data-dir]').forEach(function (p) { p.classList.toggle('on', +p.dataset.dir === d); }); };
-		const read = function (e) {
-			const r = pad.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-			if (Math.max(Math.abs(dx), Math.abs(dy)) < r.width * 0.1) return;
-			const d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 4) : (dy < 0 ? 1 : 3);
-			if (d !== held) { held = d; light(d); press(d); }
+	/* floating joystick: wherever a thumb lands becomes the stick's center, sliding past a small dead zone steers,
+	   and the center trails the thumb so it can roll straight into a new direction. A quick flick works as a swipe,
+	   and a tap on the screen starts the game */
+	function initStick(area, screen, ring) {
+		const DEAD = 10, REACH = 34;
+		let id = null, cx = 0, cy = 0, held = 0, moved = false, onScreen = false;
+		const place = function (kx, ky) {
+			ring.style.transform = 'translate(' + cx + 'px,' + cy + 'px)';
+			ring.firstElementChild.style.transform = 'translate(' + kx + 'px,' + ky + 'px)';
 		};
-		pad.addEventListener('pointerdown', function (e) {
-			e.preventDefault();
-			id = e.pointerId;
-			held = 0;
-			try { pad.setPointerCapture(id); } catch (err) { /* pointer already gone */ }
-			read(e);
-		});
-		pad.addEventListener('pointermove', function (e) { if (e.pointerId === id) read(e); });
-		const up = function (e) { if (e.pointerId === id) { id = null; held = 0; light(0); } };
-		pad.addEventListener('pointerup', up);
-		pad.addEventListener('pointercancel', up);
-	}
-
-	/* swipe anywhere on the cabinet outside the buttons, tap on the screen to start */
-	function initSwipe(area, screen) {
-		let sx = 0, sy = 0, tracking = false, onScreen = false;
 		area.addEventListener('touchstart', function (e) {
-			if (e.target.closest('button, a, .dpad')) return;
+			if (id !== null || e.target.closest('button, a, input, select, .table-wrap, .boards, .account-menu')) return;
 			const t = e.changedTouches[0];
-			sx = t.clientX;
-			sy = t.clientY;
-			tracking = true;
+			id = t.identifier;
+			cx = t.clientX;
+			cy = t.clientY;
+			held = 0;
+			moved = false;
 			onScreen = screen.contains(e.target);
+			place(0, 0);
+			ring.hidden = false;
 		}, { passive: true });
 		area.addEventListener('touchmove', function (e) {
-			if (!tracking) return;
+			const t = Array.prototype.find.call(e.changedTouches, function (c) { return c.identifier === id; });
+			if (!t) return;
 			e.preventDefault();
-			const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-			if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
-			press(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 4) : (dy < 0 ? 1 : 3));
-			sx = t.clientX;
-			sy = t.clientY;
-			onScreen = false;
+			let dx = t.clientX - cx, dy = t.clientY - cy;
+			const len = Math.hypot(dx, dy);
+			if (len > REACH) { cx += dx * (1 - REACH / len); cy += dy * (1 - REACH / len); dx = t.clientX - cx; dy = t.clientY - cy; }
+			place(dx, dy);
+			if (len < DEAD) return;
+			moved = true;
+			const ax = Math.abs(dx), ay = Math.abs(dy);
+			if (held && Math.max(ax, ay) < Math.min(ax, ay) * 1.25) return; // near a diagonal keep the current direction
+			const d = ax > ay ? (dx < 0 ? 2 : 4) : (dy < 0 ? 1 : 3);
+			if (d !== held) { held = d; press(d); }
 		}, { passive: false });
-		area.addEventListener('touchend', function (e) {
-			if (!tracking) return;
-			tracking = false;
-			const t = e.changedTouches[0];
-			if (onScreen && Math.abs(t.clientX - sx) < 10 && Math.abs(t.clientY - sy) < 10) { e.preventDefault(); emit('tap'); }
-		});
+		const end = function (e) {
+			if (!Array.prototype.some.call(e.changedTouches, function (c) { return c.identifier === id; })) return;
+			id = null;
+			ring.hidden = true;
+			if (e.type === 'touchend' && onScreen && !moved) { e.preventDefault(); emit('tap'); }
+		};
+		area.addEventListener('touchend', end);
+		area.addEventListener('touchcancel', end);
 		area.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 		document.addEventListener('touchmove', function (e) { // no page pan or bounce, the score list still scrolls
 			if (!e.target.closest('.table-wrap, .account-menu')) e.preventDefault();
@@ -100,8 +95,7 @@ const Input = (function () {
 			else if (e.code === 'Backspace') { e.preventDefault(); emit('erase'); }
 			else if (/^Key[A-Z]$|^Digit[0-9]$/.test(e.code)) emit('char', e.code.slice(-1));
 		});
-		initSwipe(document.querySelector('.cabinet'), screen);
-		initPad(document.getElementById('dpad'));
+		initStick(document.querySelector('.room'), screen, document.getElementById('thumbstick'));
 		document.querySelectorAll('[data-act]').forEach(function (b) {
 			b.addEventListener('click', function (e) { e.preventDefault(); b.blur(); emit(b.dataset.act); });
 		});

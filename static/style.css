@@ -291,7 +291,7 @@ a { color: inherit; }
 body.touch .cabinet {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	grid-template-areas: 'marquee marquee' 'bezel bezel' 'dpad btns' 'deck deck';
+	grid-template-areas: 'marquee marquee' 'bezel bezel' 'btns btns' 'deck deck';
 	align-items: center;
 	padding: 0 12px 8px;
 	border-radius: 14px 14px 8px 8px;
@@ -307,63 +307,47 @@ body.touch .side { width: 6px; }
 body.touch .side-l { left: 3px; }
 body.touch .side-r { right: 3px; }
 
-.dpad {
-	--size: min(42vw, 176px);
-	grid-area: dpad;
-	justify-self: start;
-	position: relative;
-	width: var(--size);
-	height: var(--size);
-	margin-top: 10px;
-	touch-action: none;
-}
-.pad {
-	position: absolute;
-	width: 36%;
-	height: 36%;
-	background: linear-gradient(180deg, #2c2c3c, #14141e);
-	border: 2px solid #3d1450;
-	border-radius: 10px;
+/* floating joystick, drawn where the thumb lands */
+.thumbstick {
+	position: fixed;
+	left: -46px;
+	top: -46px;
+	z-index: 50;
+	width: 92px;
+	height: 92px;
+	border: 2px solid rgba(255, 79, 216, 0.55);
+	border-radius: 50%;
+	background: rgba(20, 6, 30, 0.25);
 	pointer-events: none;
 }
-.pad::after {
-	content: '';
+.thumbstick span {
 	position: absolute;
-	inset: 0;
-	margin: auto;
-	width: 0;
-	height: 0;
-	border: 9px solid transparent;
+	left: 26px;
+	top: 26px;
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	background: rgba(63, 240, 255, 0.55);
+	box-shadow: 0 0 12px rgba(63, 240, 255, 0.6);
 }
-.pad.on { background: #3a1450; border-color: var(--pink); }
-.pad.up { left: 32%; top: 0; }
-.pad.down { left: 32%; bottom: 0; }
-.pad.left { left: 0; top: 32%; }
-.pad.right { right: 0; top: 32%; }
-.pad.up::after { border-bottom-color: var(--cyan); transform: translateY(-4px); }
-.pad.down::after { border-top-color: var(--cyan); transform: translateY(4px); }
-.pad.left::after { border-right-color: var(--cyan); transform: translateX(-4px); }
-.pad.right::after { border-left-color: var(--cyan); transform: translateX(4px); }
-.hub { position: absolute; left: 35%; top: 35%; width: 30%; height: 30%; border-radius: 50%; background: #0b0410; box-shadow: inset 0 0 8px #000; pointer-events: none; }
 
 .touch-btns {
 	grid-area: btns;
-	justify-self: end;
+	justify-self: center;
 	display: flex;
-	flex-direction: column;
 	align-items: center;
-	gap: 14px;
+	gap: 18px;
 	margin-top: 10px;
 }
 body.touch .arcade-btn { width: 62px; height: 62px; font-size: 11px; }
 .pills { display: flex; gap: 8px; }
 .pills .toggle { padding: 8px 10px; font-size: 11px; }
 
-/* phone held sideways: d-pad left of the screen, buttons right of it */
+/* phone held sideways: the screen in the middle, buttons right of it, the joystick works anywhere */
 body.touch.land .cabinet {
-	grid-template-columns: auto auto auto;
+	grid-template-columns: auto auto;
 	grid-template-rows: 1fr auto;
-	grid-template-areas: 'dpad bezel btns' 'dpad bezel deck';
+	grid-template-areas: 'bezel btns' 'bezel deck';
 	column-gap: 14px;
 	padding: 0 12px;
 	background: transparent;
@@ -371,8 +355,7 @@ body.touch.land .cabinet {
 }
 body.touch.land .marquee, body.touch.land .side { display: none; }
 body.touch.land .bezel { margin: 0; padding: 4px; }
-body.touch.land .dpad { --size: min(38vh, 170px, 22vw); margin: 0; align-self: center; }
-body.touch.land .touch-btns { margin: 0; align-self: end; }
+body.touch.land .touch-btns { margin: 0; align-self: end; flex-direction: column; gap: 14px; }
 body.touch.land .deck { margin: 8px 0 0; align-self: start; background: transparent; box-shadow: none; border: none; padding: 0; }
 body.touch.land .toggles { flex-direction: row; }
 

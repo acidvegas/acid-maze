@@ -868,6 +868,19 @@ function heroDecide(g, h) {
 	else if (h.dir && !heroCan(g, tx + DX[h.dir], ty + DY[h.dir])) h.dir = NONE;
 }
 
+/* a turn pressed up to 3 pixels after passing a tile center snaps back and takes it */
+function lateTurn(g, h) {
+	if (!h.want || !h.dir || h.want === h.dir || h.want === OPP[h.dir]) return;
+	const horiz = h.dir === LEFT || h.dir === RIGHT, off = centerOff(horiz ? h.x : h.y);
+	const past = h.dir === RIGHT || h.dir === DOWN ? off : (off ? TILE - off : 0);
+	if (past === 0 || past > 3 * PX) return;
+	const tx = tileOf(h.x), ty = tileOf(h.y);
+	if (!heroCan(g, tx + DX[h.want], ty + DY[h.want])) return;
+	if (horiz) h.x = tx * TILE + HALF;
+	else h.y = ty * TILE + HALF;
+	h.dir = h.want;
+}
+
 function collide(g) {
 	const h = g.hero;
 	for (let i = 0; i < g.chasers.length; i++) {
@@ -931,6 +944,7 @@ function playTick(g) {
 	}
 	// hero
 	if (h.want && h.want === OPP[h.dir]) h.dir = h.want;
+	lateTurn(g, h);
 	const sp = speeds(g.level);
 	let hs = g.frightT > 0 ? sp.heroF : sp.hero;
 	if (fx.boots > 0) hs += (hs * 3 / 10) | 0;
