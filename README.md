@@ -1,10 +1,46 @@
-# ACID MAZE
+<h1 align="center">
+  <img src=".github/logo.png" alt="ACID MAZE" width="560">
+</h1>
 
-## Live: [maze.acid.vegas](https://maze.acid.vegas)
+<p align="center"><b>A retro maze chase arcade game for the browser.</b></p>
+
+<p align="center">
+  <a href="https://maze.supernets.org"><img src="https://img.shields.io/badge/play-maze.supernets.org-ff2fd6?style=for-the-badge&labelColor=1a0626" alt="Play now"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.12+-3776ab?logo=python&logoColor=white" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white" alt="Flask 3.1">
+  <img src="https://img.shields.io/badge/docker-ready-2496ed?logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/scores-server%20verified-2fe6ff?labelColor=1a0626" alt="Server verified scores">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-ISC-ff2fd6?labelColor=1a0626" alt="ISC License"></a>
+</p>
+
+<p align="center">
+  <img src=".github/screenshots/classic.png" alt="A classic run in progress" width="860">
+</p>
 
 A retro maze chase arcade game for the browser. Eat every dot, grab a power pill to turn the tables, and stay away from the Static Gang. It looks and sounds like an early 80s cabinet *(low resolution pixels, CRT glow, chiptune effects)* but the hero, the chasers, the mazes, the bonus items and every sound are original.
 
 Every score on the leaderboard is verified: the browser records the input of every tick, and the server replays that log through the exact same simulation code before it stores anything.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/screenshots/title.png" alt="Title screen"></td>
+    <td width="50%"><img src=".github/screenshots/select.png" alt="Mode select"></td>
+  </tr>
+  <tr>
+    <td align="center"><i>Title screen and Hall of Fame</i></td>
+    <td align="center"><i>Picking one of the eight modes</i></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src=".github/screenshots/mobile.png" alt="Playing on a phone" width="300"><br>
+  <i>Playing on a phone</i>
+</p>
 
 ## Features
 
