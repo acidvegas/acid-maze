@@ -20,7 +20,7 @@ const HIT = 6 * PX;
 const SIGHT = 64; // escape: squared tile distance at which a patrolling chaser spots BYTE
 
 const MODES = ['classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'daily', 'custom'];
-const TWISTS = ['pack', 'procedural', 'shifting', 'mayhem', 'darkness'];
+const TWISTS = ['pack', 'procedural', 'shifting', 'mayhem', 'darkness', 'escape'];
 const GANG = ['razor', 'vex', 'murk', 'fizz'];
 const SPECIALS = ['shard', 'warp', 'phaze', 'echo', 'dozer', 'lurk', 'munch'];
 const PICKUPS = ['boots', 'freeze', 'magnet', 'phase', 'decoy', 'shield', 'bomb', 'double', 'teleport'];
@@ -202,6 +202,7 @@ function resolveConfig(mode, seed, twists) {
 		cfg.darkness = r.int(5) < 2;
 		if (!cfg.shifting && !cfg.mayhem && !cfg.darkness) cfg.mayhem = true;
 		if (cfg.maze === 'classic' && !(cfg.shifting && cfg.mayhem)) cfg.shifting = true;
+		if (r.int(4) === 0) { cfg.maze = 'escape'; cfg.escape = true; cfg.shifting = false; }
 	} else if (mode === 'custom') {
 		const list = (twists || '').split('+');
 		if (list.indexOf('pack') >= 0) cfg.maze = 'pack';
@@ -209,6 +210,7 @@ function resolveConfig(mode, seed, twists) {
 		cfg.shifting = list.indexOf('shifting') >= 0;
 		cfg.mayhem = list.indexOf('mayhem') >= 0;
 		cfg.darkness = list.indexOf('darkness') >= 0;
+		if (list.indexOf('escape') >= 0) { cfg.maze = 'escape'; cfg.escape = true; cfg.shifting = false; }
 	}
 	return cfg;
 }
@@ -544,9 +546,9 @@ function moveGrid(m, e, dist, decide) {
 function randomOpenTile(g, minFrom, tries) {
 	let best = null, bestD = -1;
 	for (let i = 0; i < tries; i++) {
-		const tx = 1 + g.rng.int(COLS - 2), ty = 1 + g.rng.int(ROWS - 2);
-		if (g.maze.cells[ty * COLS + tx] !== C_PATH || g.maze.tunnel[ty * COLS + tx]) continue;
-		if (ty >= 11 && ty <= 17 && tx >= 9 && tx <= 18) continue;
+		const m = g.maze, tx = 1 + g.rng.int(m.w - 2), ty = 1 + g.rng.int(m.h - 2);
+		if (m.cells[ty * m.w + tx] !== C_PATH || m.tunnel[ty * m.w + tx]) continue;
+		if (!g.cfg.escape && ty >= 11 && ty <= 17 && tx >= 9 && tx <= 18) continue;
 		let d = 1e9;
 		minFrom.forEach(function (e) { d = Math.min(d, dist2(tx, ty, tileOf(e.x), tileOf(e.y))); });
 		if (d > bestD) { bestD = d; best = [tx, ty]; }
@@ -621,7 +623,7 @@ function resetActors(g) {
 	const f = Math.max(30, 100 - (g.level - 1) * 10);
 	if (g.cfg.escape) {
 		g.chasers = g.maze.spawns.map(function (p, i) {
-			const c = newChaser(g, GANG[i % GANG.length], 0, 0);
+			const c = newChaser(g, g.cfg.mayhem && i % 3 === 2 ? SPECIALS[g.rng.int(SPECIALS.length)] : GANG[i % GANG.length], 0, 0);
 			c.state = 'active';
 			c.x = p[0] * TILE + HALF;
 			c.y = p[1] * TILE + HALF;
@@ -679,8 +681,7 @@ function chaserSpeed(g, c) {
 	const i = tileOf(c.y) * g.maze.w + ((tileOf(c.x) % g.maze.w) + g.maze.w) % g.maze.w;
 	if (g.maze.tunnel[i]) return sp.tunnel;
 	let s = sp.chaser;
-	if (g.cfg.escape) return c.alert > 0 ? s : (s * 75 / 100) | 0;
-	if (c.kind === 'razor') {
+	if (c.kind === 'razor' && !g.cfg.escape) {
 		const od = Math.min(80, 20 + 5 * g.level);
 		if (g.dotsLeft <= od / 2) s += 32;
 		else if (g.dotsLeft <= od) s += 16;
@@ -689,6 +690,7 @@ function chaserSpeed(g, c) {
 	if (c.kind === 'phaze') s = (s * 85 / 100) | 0;
 	if (c.kind === 'dozer') s = c.awake > 0 ? (s * 115 / 100) | 0 : 0;
 	if (c.kind === 'lurk' && dist2(tileOf(c.x), tileOf(c.y), tileOf(g.hero.x), tileOf(g.hero.y)) <= 36) s = (s * 125 / 100) | 0;
+	if (g.cfg.escape && c.alert === 0) s = (s * 75 / 100) | 0;
 	return s;
 }
 
@@ -721,8 +723,8 @@ function chaseTarget(g, c) {
 			const m = g.maze;
 			for (let i = 0; i < m.dots.length; i++) {
 				if (m.dots[i] !== 1) continue;
-				const d = dist2(cx, cy, i % COLS, (i / COLS) | 0);
-				if (d < bd) { bd = d; best = [i % COLS, (i / COLS) | 0]; }
+				const d = dist2(cx, cy, i % m.w, (i / m.w) | 0);
+				if (d < bd) { bd = d; best = [i % m.w, (i / m.w) | 0]; }
 			}
 			return best || [hx, hy];
 		}
@@ -922,6 +924,7 @@ function eatChaser(g, c) {
 			m.y = c.y - centerOff(c.y);
 			m.dir = k ? LEFT : RIGHT;
 			m.scx = k ? 0 : 27;
+			if (g.cfg.escape) { m.hx = m.wx = c.hx; m.hy = m.wy = c.hy; m.alert = 180; }
 			g.chasers.push(m);
 		}
 		g.events.push('split');
@@ -929,7 +932,15 @@ function eatChaser(g, c) {
 }
 
 function spawnPickup(g) {
-	const t = randomOpenTile(g, [g.hero].concat(g.chasers), 20);
+	let t = null;
+	if (g.cfg.escape) {
+		// escape: somewhere on BYTE's screen, not on top of him
+		const hx = tileOf(g.hero.x), hy = tileOf(g.hero.y), m = g.maze;
+		for (let i = 0; i < 20 && !t; i++) {
+			const tx = hx - 12 + g.rng.int(25), ty = hy - 14 + g.rng.int(29);
+			if (tx > 0 && ty > 0 && tx < m.w - 1 && ty < m.h - 1 && m.cells[ty * m.w + tx] === C_PATH && dist2(tx, ty, hx, hy) >= 16) t = [tx, ty];
+		}
+	} else t = randomOpenTile(g, [g.hero].concat(g.chasers), 20);
 	if (!t) return;
 	g.pickup = { type: PICKUPS[g.rng.int(PICKUPS.length)], x: t[0] * TILE + HALF, y: t[1] * TILE + HALF, t: 600 };
 }

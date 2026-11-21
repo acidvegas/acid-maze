@@ -397,7 +397,7 @@ const Render = (function () {
 		grad.addColorStop(0, 'rgba(0,0,0,0)');
 		grad.addColorStop(1, 'rgba(0,0,0,0.97)');
 		lx.fillStyle = grad;
-		lx.fillRect(0, OY, W, M.ROWS * 8);
+		lx.fillRect(camX, OY + camY, W, M.ROWS * 8);
 		if (g.phase === 'clear' || (g.phase === 'dying' && 150 - g.phaseT >= 30)) return;
 		g.chasers.forEach(function (c) {
 			const x = sx(c.x), y = OY + sx(c.y);

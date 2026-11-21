@@ -21,11 +21,11 @@
 		daily:      ['ONE SEED FOR EVERYONE', 'TODAY. TWISTS:', ''],
 		custom:     ['STACK THE TWISTS.', 'LEFT/RIGHT PICKS,', 'START TOGGLES.']
 	};
-	const TWIST_LABEL = { pack: 'PACK', procedural: 'PROC', shifting: 'SHIFT', mayhem: 'MAYHM', darkness: 'DARK' };
+	const TWIST_LABEL = { pack: 'PACK', procedural: 'PROC', shifting: 'SHIFT', mayhem: 'MAYHM', darkness: 'DARK', escape: 'ESC' };
 
 	const app = {
 		state: 'attract', t: 0, at: 0, credits: 0, paused: false,
-		modeIdx: 0, customSel: 0, custom: { pack: false, procedural: false, shifting: true, mayhem: true, darkness: false },
+		modeIdx: 0, customSel: 0, custom: { pack: false, procedural: false, shifting: true, mayhem: true, darkness: false, escape: false },
 		game: null, run: null, runs: [], demo: null, demoMode: 0, result: null, error: '',
 		initials: ['A', 'A', 'A'], initialsIdx: 0, initialsT: 0, boardMode: 'classic', boardT: 0, highlight: null,
 		boards: {}, daily: null, crt: true, curve: true
@@ -237,6 +237,8 @@
 				app.custom[k] = !app.custom[k];
 				if (k === 'pack' && app.custom.pack) app.custom.procedural = false;
 				if (k === 'procedural' && app.custom.procedural) app.custom.pack = false;
+				if (k === 'escape' && app.custom.escape) app.custom.pack = app.custom.procedural = app.custom.shifting = false;
+				if ((k === 'pack' || k === 'procedural' || k === 'shifting') && app.custom[k]) app.custom.escape = false;
 				Sfx.play('select');
 				return;
 			}
@@ -261,7 +263,7 @@
 				app.customSel = 0;
 				Sfx.play('select');
 			} else if (currentMode() === 'custom') {
-				app.customSel = (app.customSel + (d === 2 ? -1 : 1) + 6) % 6;
+				app.customSel = (app.customSel + (d === 2 ? -1 : 1) + M.TWISTS.length + 1) % (M.TWISTS.length + 1);
 				Sfx.play('select');
 			}
 		} else if (app.state === 'initials') {
@@ -460,7 +462,7 @@
 			const opts = ['PLAY'].concat(M.TWISTS.map(function (k) { return TWIST_LABEL[k]; }));
 			opts.forEach(function (o, i) {
 				const on = i > 0 && app.custom[M.TWISTS[i - 1]];
-				const xx = 16 + (i % 3) * 66, yy = 220 + Math.floor(i / 3) * 12;
+				const xx = 16 + (i % 4) * 50, yy = 220 + Math.floor(i / 4) * 12;
 				Font.draw(x, (i === app.customSel ? '>' : ' ') + o, xx, yy, i === 0 ? '#ffd34a' : (on ? '#36f0c8' : '#55577a'));
 			});
 		}
@@ -470,7 +472,7 @@
 	}
 
 	function describe(cfg) {
-		const parts = [cfg.maze === 'classic' ? 'CLASSIC' : (cfg.maze === 'pack' ? 'PACK' : 'PROC')];
+		const parts = [{ classic: 'CLASSIC', pack: 'PACK', procedural: 'PROC', escape: 'ESCAPE' }[cfg.maze]];
 		if (cfg.shifting) parts.push('SHIFT');
 		if (cfg.mayhem) parts.push('MAYHEM');
 		if (cfg.darkness) parts.push('DARK');

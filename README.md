@@ -79,7 +79,7 @@ Each mode has its own leaderboard, all time and today.
 - **Darkness**: you only see a small light around BYTE, the gang glows faintly.
 - **Escape**: a labyrinth several screens big that scrolls with BYTE and grows every level. Find the exit while the gang patrols and hunts you when you get close. Reaching the exit scores 1,000 per level plus 20 for every second left on the clock, and dots and pills are scattered along the way.
 - **Daily**: one seed per day, the same for everyone, with a random mix of twists.
-- **Custom**: stack the twists you want *(pack or procedural mazes, shifting, mayhem, darkness)*.
+- **Custom**: stack the twists you want *(pack or procedural mazes, shifting, mayhem, darkness, escape)*. Escape replaces the maze and can't be combined with shifting.
 
 Mayhem power-ups: speed boots, freeze, dot magnet, phase *(walk through walls)*, decoy, shield, bomb, double points and teleport.
 
