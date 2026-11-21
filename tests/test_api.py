@@ -66,6 +66,24 @@ class ApiTests(unittest.TestCase):
 		return self.client.post(f'/api/run/{run_id}/submit', json={'inputs': inputs})
 
 
+	def test_feats_stats(self):
+		'''Replayed runs store their feats, and the arcade summary turns them into stats for achievements.'''
+
+		run_id = self.insert_run(self.recorded)
+		self.assertEqual(self.submit(run_id, self.recorded['inputs']).status_code, 200)
+		conn = maze.connect()
+		self.assertIn('combo', json.loads(conn.execute('SELECT feats FROM runs WHERE id = ?', (run_id,)).fetchone()['feats']))
+		rows = [('escape', 3, {'escLeft': 120}), ('survival', 9, {'survSecs': 480}), ('hunter', 5, {'catches': 6, 'fastClear': 41}), ('hunter', 2, {'catches': 3, 'fastClear': 28}), ('classic', 6, {'combo': 4, 'flawless': 1})]
+		for mode, level, feats in rows:
+			conn.execute('INSERT INTO runs (id, mode, twists, seed, created, score, level, user_id, feats) VALUES (?, ?, ?, 1, 0, 100, ?, 5, ?)', (os.urandom(8).hex(), mode, '', level, json.dumps(feats)))
+		conn.commit()
+		conn.close()
+		stats = maze.arcade_stats(5)[1]
+		self.assertEqual((stats['Escape best level'], stats['Escape most time left'], stats['Survival longest secs']), (3, 120, 480))
+		self.assertEqual((stats['Hunter catches'], stats['Hunter best level'], stats['Hunter fastest clear']), (9, 5, 28))
+		self.assertEqual((stats['Most gang on one pill'], stats['Flawless levels'], stats['Highest level']), (4, 1, 6))
+
+
 	def tearDown(self):
 		'''Remove the throwaway database.'''
 

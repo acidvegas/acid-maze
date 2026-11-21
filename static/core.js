@@ -570,7 +570,8 @@ function create(opts) {
 		tick: 0, score: 0, lives: 3, level: 1, extra: false, over: false,
 		phase: 'start', phaseT: 240, events: [], popups: [],
 		maze: null, hero: null, chasers: [], gates: [], gateGroup: 0, gateT: 0,
-		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0, escT: 0, survT: 0, survAdded: 0, prey: [], blocks: [], abil: 0, abilityIn: false, huntT: 0,
+		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0, escT: 0, survT: 0, survAdded: 0, prey: [], blocks: [], abil: 0, abilityIn: false, huntT: 0, clean: true,
+		feats: { escLeft: 0, survSecs: 0, catches: 0, fastClear: 0, combo: 0, flawless: 0 }, // for arcade achievements
 		modeIdx: 0, modeT: 0, fruit: null, fruitsSpawned: 0,
 		pickup: null, pickupT: 600, fx: null, decoy: null, interKind: 0, nextId: 1
 	};
@@ -584,6 +585,7 @@ function loadLevel(g) {
 	g.dotsEaten = 0;
 	g.fruitsSpawned = 0;
 	g.escT = 0;
+	g.clean = true;
 	g.gates = [];
 	if (g.cfg.shifting) findGates(g);
 	resetActors(g);
@@ -918,6 +920,7 @@ function eatAt(g, tx, ty) {
 function eatChaser(g, c) {
 	const pts = 200 * Math.pow(2, Math.min(g.combo, 4));
 	g.combo++;
+	g.feats.combo = Math.max(g.feats.combo, g.combo);
 	addScore(g, pts);
 	popup(g, c.x, c.y, g.fx.double > 0 ? pts * 2 : pts);
 	c.state = 'eyes';
@@ -1077,6 +1080,7 @@ function catchPrey(g) {
 		}
 		const n = g.prey.filter(function (q) { return q.caught; }).length, pts = 200 << n;
 		p.caught = true;
+		g.feats.catches++;
 		addScore(g, pts);
 		popup(g, p.x, p.y, pts);
 		g.events.push('eat');
@@ -1117,7 +1121,8 @@ function hunterTick(g) {
 	}
 	if (catchPrey(g)) return;
 	if (g.prey.every(function (p) { return p.caught; })) {
-		const pts = 1000 + Math.max(0, 90 - Math.floor(g.huntT / TPS)) * 10;
+		const secs = Math.floor(g.huntT / TPS), pts = 1000 + Math.max(0, 90 - secs) * 10;
+		g.feats.fastClear = g.feats.fastClear ? Math.min(g.feats.fastClear, Math.max(1, secs)) : Math.max(1, secs);
 		addScore(g, pts);
 		popup(g, h.x, h.y, pts);
 		g.phase = 'clear';
@@ -1247,6 +1252,7 @@ function playTick(g) {
 	if (g.cfg.escape) {
 		g.escT++;
 		if (htx === g.maze.exit[0] && hty === g.maze.exit[1]) {
+			g.feats.escLeft = Math.max(g.feats.escLeft, escapeTime(g));
 			const pts = 1000 * g.level + escapeBonus(g);
 			addScore(g, pts);
 			popup(g, h.x, h.y, pts);
@@ -1257,7 +1263,7 @@ function playTick(g) {
 	} else if (g.cfg.survival) {
 		// survival: 10 points a second, one more chaser every 30s up to 10, a little faster every minute, dots refill
 		g.survT++;
-		if (g.survT % TPS === 0) addScore(g, 10);
+		if (g.survT % TPS === 0) { addScore(g, 10); g.feats.survSecs = g.survT / TPS; }
 		if (g.survT % (TPS * 30) === 0 && 4 + g.survAdded < 10) {
 			g.survAdded++;
 			g.chasers.push(survivor(g, 0));
@@ -1295,6 +1301,7 @@ function step(g, input) {
 	if (g.phase === 'start' || g.phase === 'ready') {
 		g.phase = 'play';
 	} else if (g.phase === 'dying') {
+		g.clean = false;
 		g.lives--;
 		if (g.lives <= 0) {
 			g.over = true;
@@ -1307,6 +1314,7 @@ function step(g, input) {
 			g.phaseT = 120;
 		}
 	} else if (g.phase === 'clear') {
+		if (g.level >= 5 && g.clean) g.feats.flawless = 1;
 		if (INTERMISSIONS[g.level]) {
 			g.phase = 'intermission';
 			g.interKind = INTERMISSIONS[g.level];
@@ -1336,7 +1344,7 @@ function replay(opts, runs) {
 		let n = runs[i][1] | 0;
 		while (n-- > 0 && !g.over) step(g, dir);
 	}
-	return { score: g.score, level: g.level, ticks: g.tick, over: g.over };
+	return { score: g.score, level: g.level, ticks: g.tick, over: g.over, feats: g.feats };
 }
 
 function hash(g) {

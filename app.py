@@ -130,14 +130,28 @@ def arcade_stats(user_id: int) -> tuple:
 
 	conn = connect()
 	try:
-		rows = conn.execute('SELECT mode, MAX(score) AS best, COUNT(*) AS played, MAX(level) AS level FROM runs WHERE user_id = ? AND score IS NOT NULL GROUP BY mode', (user_id,)).fetchall()
+		rows  = conn.execute('SELECT mode, MAX(score) AS best, COUNT(*) AS played, MAX(level) AS level FROM runs WHERE user_id = ? AND score IS NOT NULL GROUP BY mode', (user_id,)).fetchall()
+		feats = [json.loads(r['feats']) for r in conn.execute('SELECT feats FROM runs WHERE user_id = ? AND feats IS NOT NULL', (user_id,))]
 	finally:
 		conn.close()
-	bests = {r['mode']: r['best'] for r in rows}
-	stats = {'Classic best': bests.get('classic', 0), 'Games played': sum(r['played'] for r in rows), 'Highest level': max((r['level'] for r in rows), default=0)}
+	bests  = {r['mode']: r['best'] for r in rows}
+	levels = {r['mode']: r['level'] for r in rows}
+	stats  = {'Classic best': bests.get('classic', 0), 'Games played': sum(r['played'] for r in rows), 'Highest level': max((v for m, v in levels.items() if m != 'survival'), default=0)} # survival's level is just minutes survived
 	for mode in MODES[1:]:
 		if mode in bests:
 			stats[f'{MODE_NAMES[mode]} best'] = bests[mode]
+	fast  = [f['fastClear'] for f in feats if f.get('fastClear')]
+	extra = {
+		'Escape best level'    : levels.get('escape', 0),
+		'Escape most time left': max((f.get('escLeft', 0) for f in feats), default=0),
+		'Survival longest secs': max((f.get('survSecs', 0) for f in feats), default=0),
+		'Hunter catches'       : sum(f.get('catches', 0) for f in feats),
+		'Hunter best level'    : levels.get('hunter', 0),
+		'Hunter fastest clear' : min(fast, default=0),
+		'Most gang on one pill': max((f.get('combo', 0) for f in feats), default=0),
+		'Flawless levels'      : sum(f.get('flawless', 0) for f in feats)
+	}
+	stats.update({k: v for k, v in extra.items() if v})
 	return max(bests.values(), default=0), stats
 
 
@@ -199,6 +213,8 @@ def connect() -> sqlite3.Connection:
 	conn.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, mode TEXT NOT NULL, twists TEXT NOT NULL, seed INTEGER NOT NULL, created REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0, score INTEGER, level INTEGER, ticks INTEGER, initials TEXT, finished REAL, day TEXT, user_id INTEGER)')
 	if 'user_id' not in [r['name'] for r in conn.execute('PRAGMA table_info(runs)')]: # databases from before arcade accounts
 		conn.execute('ALTER TABLE runs ADD COLUMN user_id INTEGER')
+	if 'feats' not in [r['name'] for r in conn.execute('PRAGMA table_info(runs)')]: # per run feats from the replay, for arcade achievements
+		conn.execute('ALTER TABLE runs ADD COLUMN feats TEXT')
 	conn.execute('CREATE INDEX IF NOT EXISTS runs_board ON runs (mode, score DESC)')
 	conn.execute('CREATE INDEX IF NOT EXISTS runs_user ON runs (user_id)')
 	conn.execute('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT NOT NULL)') # mirror of acid-arcade-db accounts
@@ -449,7 +465,7 @@ def post_submit(run_id: str):
 	if result['ticks'] > (now - row['created']) * 60 + CLOCK_SLACK:
 		return jsonify(error='run is longer than the time since it started'), 422
 	day = today()
-	conn.execute('UPDATE runs SET score = ?, level = ?, ticks = ?, finished = ?, day = ? WHERE id = ?', (result['score'], result['level'], result['ticks'], now, day, run_id))
+	conn.execute('UPDATE runs SET score = ?, level = ?, ticks = ?, finished = ?, day = ?, feats = ? WHERE id = ?', (result['score'], result['level'], result['ticks'], now, day, json.dumps(result.get('feats') or {}), run_id))
 	conn.commit()
 	account = None
 	if row['user_id']:
