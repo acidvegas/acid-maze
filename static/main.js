@@ -307,7 +307,7 @@
 	}
 
 	function newDemo() {
-		const modes = ['classic', 'mayhem', 'pack', 'procedural', 'shifting'];
+		const modes = ['classic', 'mayhem', 'pack', 'procedural', 'shifting', 'escape'];
 		const mode = modes[app.demoMode++ % modes.length];
 		app.demo = M.create({ mode: mode, seed: 1000 + app.demoMode * 7, twists: '' });
 		app.demo.phase = 'ready';
