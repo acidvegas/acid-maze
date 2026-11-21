@@ -67,6 +67,31 @@ for (let s = 1; s <= 60; s++) {
 }
 check('procedural mazes connected, symmetric, no dead ends (60 seeds)', procBad.length === 0, procBad.slice(0, 3).join(' || '));
 
+function escapeProblems(m) {
+	const problems = [], dist = new Int32Array(m.w * m.h).fill(-1), q = [m.start[1] * m.w + m.start[0]];
+	dist[q[0]] = 0;
+	for (let qi = 0; qi < q.length; qi++) for (let d = 1; d <= 4; d++) {
+		const j = q[qi] + M.DX[d] + M.DY[d] * m.w;
+		if (m.cells[j] === M.C_PATH && dist[j] < 0) { dist[j] = dist[q[qi]] + 1; q.push(j); }
+	}
+	for (let x = 0; x < m.w; x++) if (m.cells[x] !== M.C_WALL || m.cells[(m.h - 1) * m.w + x] !== M.C_WALL) problems.push('open border ' + x);
+	for (let y = 0; y < m.h; y++) if (m.cells[y * m.w] !== M.C_WALL || m.cells[y * m.w + m.w - 1] !== M.C_WALL) problems.push('open border y ' + y);
+	if (dist[m.exit[1] * m.w + m.exit[0]] < 40) problems.push('exit too close or unreachable');
+	m.spawns.forEach(function (p) { if (dist[p[1] * m.w + p[0]] < 24) problems.push('spawn near start ' + p); });
+	let open = 0;
+	for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === M.C_PATH) open++;
+	if (open !== q.length) problems.push('disconnected ' + q.length + '/' + open);
+	return problems;
+}
+let escBad = [];
+for (let s = 1; s <= 30; s++) {
+	const p = escapeProblems(M.escapeMaze(s * 7919, 1 + (s % 6)));
+	if (p.length) escBad.push('seed ' + s + ': ' + p.slice(0, 4).join(' | '));
+}
+check('escape mazes connected, walled in, exit far from start (30 seeds)', escBad.length === 0, escBad.slice(0, 3).join(' || '));
+const e1 = M.escapeMaze(5, 1), e2 = M.escapeMaze(5, 2);
+check('escape maze grows and moves its exit', e2.w * e2.h > e1.w * e1.h && e1.exit.join() !== M.escapeMaze(6, 1).exit.join());
+
 M.MODES.forEach(function (mode) {
 	const a = run(mode, 12345, 20000, 99, 'pack+shifting+mayhem');
 	const b = run(mode, 12345, 20000, 99, 'pack+shifting+mayhem');

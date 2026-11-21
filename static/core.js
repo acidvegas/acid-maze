@@ -11,14 +11,15 @@
 'use strict';
 
 const TILE = 2048, HALF = 1024, PX = 256;
-const COLS = 28, ROWS = 31, WRAP = COLS * TILE;
+const COLS = 28, ROWS = 31;
 const TPS = 60, MAX_TICKS = TPS * 60 * 60;
 const NONE = 0, UP = 1, LEFT = 2, DOWN = 3, RIGHT = 4;
 const DX = [0, 0, -1, 0, 1], DY = [0, -1, 0, 1, 0], OPP = [0, 3, 4, 1, 2];
 const C_PATH = 0, C_WALL = 1, C_HOUSE = 2, C_DOOR = 3;
 const HIT = 6 * PX;
+const SIGHT = 64; // escape: squared tile distance at which a patrolling chaser spots BYTE
 
-const MODES = ['classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'daily', 'custom'];
+const MODES = ['classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'daily', 'custom'];
 const TWISTS = ['pack', 'procedural', 'shifting', 'mayhem', 'darkness'];
 const GANG = ['razor', 'vex', 'murk', 'fizz'];
 const SPECIALS = ['shard', 'warp', 'phaze', 'echo', 'dozer', 'lurk', 'munch'];
@@ -186,12 +187,13 @@ Rng.prototype.int = function (n) {
 /* ---------- config ---------- */
 
 function resolveConfig(mode, seed, twists) {
-	const cfg = { mode: mode, maze: 'classic', shifting: false, mayhem: false, darkness: false };
+	const cfg = { mode: mode, maze: 'classic', shifting: false, mayhem: false, darkness: false, escape: false };
 	if (mode === 'pack') cfg.maze = 'pack';
 	else if (mode === 'shifting') { cfg.maze = 'pack'; cfg.shifting = true; }
 	else if (mode === 'procedural') cfg.maze = 'procedural';
 	else if (mode === 'mayhem') cfg.mayhem = true;
 	else if (mode === 'darkness') { cfg.maze = 'pack'; cfg.darkness = true; }
+	else if (mode === 'escape') { cfg.maze = 'escape'; cfg.escape = true; }
 	else if (mode === 'daily') {
 		const r = new Rng(seed ^ 0x5EED);
 		cfg.maze = ['classic', 'pack', 'procedural'][r.int(3)];
@@ -219,12 +221,14 @@ function normalizeTwists(twists) {
 
 /* ---------- maze building ---------- */
 
-function emptyMaze(name, wall) {
+function emptyMaze(name, wall, w, h) {
+	w = w || COLS;
+	h = h || ROWS;
 	return {
-		name: name, wall: wall,
-		cells: new Uint8Array(COLS * ROWS),
-		dots: new Uint8Array(COLS * ROWS),
-		tunnel: new Uint8Array(COLS * ROWS),
+		name: name, wall: wall, w: w, h: h,
+		cells: new Uint8Array(w * h),
+		dots: new Uint8Array(w * h),
+		tunnel: new Uint8Array(w * h),
 		dotCount: 0
 	};
 }
@@ -351,7 +355,75 @@ function proceduralMaze(seed, level) {
 	return m;
 }
 
+/* Escape maze: a labyrinth several screens big that grows every level, carved by a seeded depth first walk with
+ * extra walls knocked out for loops. The exit is a random cell far (by path) from the start, the gang patrols
+ * from spawn points away from the start, and dots and pills are sparse. */
+function escapeMaze(seed, level) {
+	const r = new Rng((seed ^ Math.imul(level, 0x85EBCA6B) ^ 0xE5CA9E) >>> 0);
+	const cw = Math.min(55, 20 + 7 * level), ch = Math.min(61, 22 + 8 * level);
+	const w = cw * 2 + 1, h = ch * 2 + 1;
+	const m = emptyMaze('ESCAPE ' + level, level % 8, w, h);
+	m.cells.fill(C_WALL);
+	const seen = new Uint8Array(cw * ch), stack = [r.int(cw * ch)];
+	seen[stack[0]] = 1;
+	m.cells[(((stack[0] / cw) | 0) * 2 + 1) * w + (stack[0] % cw) * 2 + 1] = C_PATH;
+	while (stack.length) {
+		const c = stack[stack.length - 1], cx = c % cw, cy = (c / cw) | 0, next = [];
+		for (let d = 1; d <= 4; d++) {
+			const nx = cx + DX[d], ny = cy + DY[d];
+			if (nx >= 0 && ny >= 0 && nx < cw && ny < ch && !seen[ny * cw + nx]) next.push(d);
+		}
+		if (!next.length) { stack.pop(); continue; }
+		const d = next[r.int(next.length)], n = (cy + DY[d]) * cw + cx + DX[d];
+		seen[n] = 1;
+		m.cells[(cy * 2 + 1 + DY[d]) * w + cx * 2 + 1 + DX[d]] = C_PATH;
+		m.cells[(cy * 2 + 1 + DY[d] * 2) * w + cx * 2 + 1 + DX[d] * 2] = C_PATH;
+		stack.push(n);
+	}
+	for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+		if ((x + y) % 2 === 0 || m.cells[y * w + x] !== C_WALL) continue;
+		if (r.int(7) === 0) m.cells[y * w + x] = C_PATH;
+	}
+	const sx = r.int(cw) * 2 + 1, sy = r.int(ch) * 2 + 1;
+	const dist = new Int32Array(w * h).fill(-1), q = [sy * w + sx];
+	dist[q[0]] = 0;
+	let far = 0;
+	for (let qi = 0; qi < q.length; qi++) {
+		const i = q[qi];
+		far = Math.max(far, dist[i]);
+		for (let d = 1; d <= 4; d++) {
+			const j = i + DX[d] + DY[d] * w;
+			if (m.cells[j] === C_PATH && dist[j] < 0) { dist[j] = dist[i] + 1; q.push(j); }
+		}
+	}
+	const exits = [], spawns = [];
+	for (let i = 0; i < q.length; i++) {
+		const t = q[i], x = t % w, y = (t / w) | 0;
+		if (x % 2 === 0 || y % 2 === 0) continue;
+		if (dist[t] * 5 >= far * 4) exits.push(t);
+		if (dist[t] >= 24 && dist2(x, y, sx, sy) >= 144) spawns.push(t);
+	}
+	const exit = exits[r.int(exits.length)];
+	m.start = [sx, sy];
+	m.exit = [exit % w, (exit / w) | 0];
+	m.par = Math.floor(w * h / 20);
+	for (let i = spawns.length - 1; i > 0; i--) {
+		const k = r.int(i + 1), t = spawns[i];
+		spawns[i] = spawns[k];
+		spawns[k] = t;
+	}
+	m.spawns = spawns.filter(function (t) { return t !== exit; }).slice(0, Math.min(24, Math.floor(w * h / 400))).map(function (t) { return [t % w, (t / w) | 0]; });
+	for (let i = 0; i < q.length; i++) if (q[i] !== q[0] && q[i] !== exit && r.int(10) === 0) m.dots[q[i]] = 1;
+	for (let k = 0; k < Math.min(8, 3 + level); k++) {
+		const t = q[1 + r.int(q.length - 1)];
+		if (t !== exit) m.dots[t] = 2;
+	}
+	finishMaze(m);
+	return m;
+}
+
 function mazeFor(cfg, seed, level) {
+	if (cfg.maze === 'escape') return escapeMaze(seed, level);
 	if (cfg.maze === 'procedural') return proceduralMaze(seed, level);
 	if (cfg.maze === 'pack') return parseMaze(MAZES[PACK[(level - 1) % PACK.length]]);
 	return parseMaze(MAZES.classic);
@@ -397,7 +469,7 @@ function applyGates(g, force) {
 
 function occupied(g, tx, ty) {
 	const cx = tx * TILE + HALF, cy = ty * TILE + HALF;
-	const near = function (e) { return Math.abs(wrapDelta(e.x - cx)) < TILE && Math.abs(e.y - cy) < TILE; };
+	const near = function (e) { return Math.abs(wrapDelta(g.maze, e.x - cx)) < TILE && Math.abs(e.y - cy) < TILE; };
 	if (near(g.hero)) return true;
 	return g.chasers.some(near);
 }
@@ -406,9 +478,9 @@ function occupied(g, tx, ty) {
 /* ---------- geometry helpers ---------- */
 
 function cellAt(m, tx, ty) {
-	if (ty < 0 || ty >= ROWS) return C_WALL;
-	tx = ((tx % COLS) + COLS) % COLS;
-	return m.cells[ty * COLS + tx];
+	if (ty < 0 || ty >= m.h) return C_WALL;
+	tx = ((tx % m.w) + m.w) % m.w;
+	return m.cells[ty * m.w + tx];
 }
 
 function centerOff(v) {
@@ -416,22 +488,24 @@ function centerOff(v) {
 }
 
 function interiorWall(m, tx, ty) {
-	if (tx < 1 || tx > COLS - 2 || ty < 1 || ty > ROWS - 2) return false;
-	return m.cells[ty * COLS + tx] === C_WALL;
+	if (tx < 1 || tx > m.w - 2 || ty < 1 || ty > m.h - 2) return false;
+	return m.cells[ty * m.w + tx] === C_WALL;
 }
 
 function tileOf(v) {
 	return Math.floor(v / TILE);
 }
 
-function wrapDelta(d) {
-	if (d > WRAP / 2) return d - WRAP;
-	if (d < -WRAP / 2) return d + WRAP;
+function wrapDelta(m, d) {
+	const wrap = m.w * TILE;
+	if (d > wrap / 2) return d - wrap;
+	if (d < -wrap / 2) return d + wrap;
 	return d;
 }
 
-function wrapX(x) {
-	return ((x % WRAP) + WRAP) % WRAP;
+function wrapX(m, x) {
+	const wrap = m.w * TILE;
+	return ((x % wrap) + wrap) % wrap;
 }
 
 function dist2(ax, ay, bx, by) {
@@ -441,16 +515,16 @@ function dist2(ax, ay, bx, by) {
 function heroCan(g, tx, ty) {
 	const c = cellAt(g.maze, tx, ty);
 	if (c === C_PATH) return true;
-	return g.fx.phase > 0 && interiorWall(g.maze, ((tx % COLS) + COLS) % COLS, ty);
+	return g.fx.phase > 0 && interiorWall(g.maze, ((tx % g.maze.w) + g.maze.w) % g.maze.w, ty);
 }
 
 function chaserCan(g, c, tx, ty) {
 	const cell = cellAt(g.maze, tx, ty);
 	if (cell === C_PATH) return true;
-	return c.kind === 'phaze' && (c.state === 'active' || c.state === 'eyes') && interiorWall(g.maze, ((tx % COLS) + COLS) % COLS, ty);
+	return c.kind === 'phaze' && (c.state === 'active' || c.state === 'eyes') && interiorWall(g.maze, ((tx % g.maze.w) + g.maze.w) % g.maze.w, ty);
 }
 
-function moveGrid(e, dist, decide) {
+function moveGrid(m, e, dist, decide) {
 	let guard = 0;
 	while (dist > 0 && guard++ < 8) {
 		const ox = centerOff(e.x), oy = centerOff(e.y);
@@ -461,7 +535,7 @@ function moveGrid(e, dist, decide) {
 		const forward = e.dir === RIGHT || e.dir === DOWN;
 		const to = off === 0 ? TILE : (forward ? TILE - off : off);
 		const s = Math.min(dist, to);
-		e.x = wrapX(e.x + DX[e.dir] * s);
+		e.x = wrapX(m, e.x + DX[e.dir] * s);
 		e.y += DY[e.dir] * s;
 		dist -= s;
 	}
@@ -492,7 +566,7 @@ function create(opts) {
 		tick: 0, score: 0, lives: 3, level: 1, extra: false, over: false,
 		phase: 'start', phaseT: 240, events: [], popups: [],
 		maze: null, hero: null, chasers: [], gates: [], gateGroup: 0, gateT: 0,
-		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0,
+		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0, escT: 0,
 		modeIdx: 0, modeT: 0, fruit: null, fruitsSpawned: 0,
 		pickup: null, pickupT: 600, fx: null, decoy: null, interKind: 0, nextId: 1
 	};
@@ -505,6 +579,7 @@ function loadLevel(g) {
 	g.dotsLeft = g.maze.dotCount;
 	g.dotsEaten = 0;
 	g.fruitsSpawned = 0;
+	g.escT = 0;
 	g.gates = [];
 	if (g.cfg.shifting) findGates(g);
 	resetActors(g);
@@ -532,6 +607,7 @@ function newChaser(g, kind, slot, release) {
 
 function resetActors(g) {
 	g.hero = { x: 14 * TILE, y: 23 * TILE + HALF, dir: LEFT, want: NONE };
+	if (g.cfg.escape) g.hero = { x: g.maze.start[0] * TILE + HALF, y: g.maze.start[1] * TILE + HALF, dir: NONE, want: NONE };
 	g.fx = { boots: 0, freeze: 0, magnet: 0, phase: 0, double: 0, shield: false };
 	g.decoy = null;
 	g.frightT = 0;
@@ -543,6 +619,20 @@ function resetActors(g) {
 	g.modeT = modeTable(g.level)[0];
 	g.lifeDots = 0;
 	const f = Math.max(30, 100 - (g.level - 1) * 10);
+	if (g.cfg.escape) {
+		g.chasers = g.maze.spawns.map(function (p, i) {
+			const c = newChaser(g, GANG[i % GANG.length], 0, 0);
+			c.state = 'active';
+			c.x = p[0] * TILE + HALF;
+			c.y = p[1] * TILE + HALF;
+			c.dir = NONE;
+			c.hx = c.wx = p[0];
+			c.hy = c.wy = p[1];
+			c.alert = 0;
+			return c;
+		});
+		return;
+	}
 	g.chasers = [
 		newChaser(g, 'razor', 0, 0),
 		newChaser(g, 'vex', 0, (60 * f / 100) | 0),
@@ -586,9 +676,10 @@ function chaserSpeed(g, c) {
 	if (c.state === 'entering') return 384;
 	if (c.state !== 'active') return 128;
 	if (c.fright) return sp.fright;
-	const i = tileOf(c.y) * COLS + ((tileOf(c.x) % COLS) + COLS) % COLS;
+	const i = tileOf(c.y) * g.maze.w + ((tileOf(c.x) % g.maze.w) + g.maze.w) % g.maze.w;
 	if (g.maze.tunnel[i]) return sp.tunnel;
 	let s = sp.chaser;
+	if (g.cfg.escape) return c.alert > 0 ? s : (s * 75 / 100) | 0;
 	if (c.kind === 'razor') {
 		const od = Math.min(80, 20 + 5 * g.level);
 		if (g.dotsLeft <= od / 2) s += 32;
@@ -641,7 +732,12 @@ function chaseTarget(g, c) {
 
 function chaserDecide(g, c) {
 	const tx = tileOf(c.x), ty = tileOf(c.y);
-	if (c.state === 'eyes' && ty === 11 && (tx === 13 || tx === 14)) {
+	if (c.state === 'eyes' && g.cfg.escape && tx === c.hx && ty === c.hy) {
+		c.state = 'active';
+		c.fright = false;
+		c.alert = 0;
+	}
+	if (c.state === 'eyes' && !g.cfg.escape && ty === 11 && (tx === 13 || tx === 14)) {
 		c.state = 'entering';
 		c.dir = NONE;
 		return;
@@ -662,7 +758,8 @@ function chaserDecide(g, c) {
 		return;
 	}
 	let t;
-	if (c.state === 'eyes') t = [13, 11];
+	if (g.cfg.escape) t = c.state === 'eyes' ? [c.hx, c.hy] : (c.alert > 0 ? chaseTarget(g, c) : [c.wx, c.wy]);
+	else if (c.state === 'eyes') t = [13, 11];
 	else if (g.modeIdx % 2 === 0 && c.kind !== 'munch' && c.kind !== 'dozer') t = [c.scx, c.scy];
 	else t = chaseTarget(g, c);
 	let best = opts[0], bd = Infinity;
@@ -710,7 +807,16 @@ function updateChaser(g, c) {
 		}
 		return;
 	}
-	if (c.kind === 'fizz' && --c.timer <= 0) {
+	if (g.cfg.escape && c.state === 'active') {
+		// patrol around the spawn point, hunt for a while after spotting BYTE
+		if (dist2(tileOf(c.x), tileOf(c.y), tileOf(g.hero.x), tileOf(g.hero.y)) <= SIGHT) c.alert = 180;
+		else if (c.alert > 0) c.alert--;
+		if (--c.timer <= 0) {
+			c.timer = 240;
+			c.wx = c.hx - 10 + g.rng.int(21);
+			c.wy = c.hy - 10 + g.rng.int(21);
+		}
+	} else if (c.kind === 'fizz' && --c.timer <= 0) {
 		c.timer = 180;
 		c.wx = g.rng.int(COLS);
 		c.wy = g.rng.int(ROWS);
@@ -736,7 +842,7 @@ function updateChaser(g, c) {
 		}
 	}
 	if (c.temp && c.state === 'active' && --c.ttl <= 0) { c.dead = true; return; }
-	moveGrid(c, s, function (e) { chaserDecide(g, e); });
+	moveGrid(g.maze, c, s, function (e) { chaserDecide(g, e); });
 	if (c.kind === 'munch' && c.state === 'active' && !c.fright) {
 		const i = tileOf(c.y) * COLS + ((tileOf(c.x) % COLS) + COLS) % COLS;
 		if (g.maze.dots[i] === 1) {
@@ -769,8 +875,8 @@ function popup(g, x, y, text) {
 }
 
 function eatAt(g, tx, ty) {
-	if (ty < 0 || ty >= ROWS || tx < 0 || tx >= COLS) return;
-	const i = ty * COLS + tx, d = g.maze.dots[i];
+	if (ty < 0 || ty >= g.maze.h || tx < 0 || tx >= g.maze.w) return;
+	const i = ty * g.maze.w + tx, d = g.maze.dots[i];
 	if (!d) return;
 	g.maze.dots[i] = 0;
 	g.dotsLeft--;
@@ -790,7 +896,7 @@ function eatAt(g, tx, ty) {
 			g.chasers.forEach(function (c) { if (c.state !== 'eyes' && c.state !== 'entering') c.fright = true; });
 		}
 	}
-	if (g.dotsEaten === 70 || g.dotsEaten === 170) {
+	if (!g.cfg.escape && (g.dotsEaten === 70 || g.dotsEaten === 170)) {
 		const b = BONUS[Math.min(g.level, BONUS.length) - 1];
 		g.fruit = { kind: b[0], value: b[1], x: 14 * TILE, y: 17 * TILE + HALF, t: 570 };
 		g.events.push('fruitspawn');
@@ -886,7 +992,7 @@ function collide(g) {
 	for (let i = 0; i < g.chasers.length; i++) {
 		const c = g.chasers[i];
 		if (c.state !== 'active') continue;
-		if (Math.abs(wrapDelta(c.x - h.x)) >= HIT || Math.abs(c.y - h.y) >= HIT) continue;
+		if (Math.abs(wrapDelta(g.maze, c.x - h.x)) >= HIT || Math.abs(c.y - h.y) >= HIT) continue;
 		if (c.fright) { eatChaser(g, c); continue; }
 		if (g.fx.freeze > 0 || (c.kind === 'dozer' && c.awake === 0)) continue;
 		if (g.fx.shield) {
@@ -912,7 +1018,7 @@ function playTick(g) {
 	}
 	if (g.frightT > 0) {
 		if (--g.frightT === 0) g.chasers.forEach(function (c) { c.fright = false; });
-	} else {
+	} else if (!g.cfg.escape) {
 		const tbl = modeTable(g.level);
 		if (g.modeT > 0 && --g.modeT === 0 && g.modeIdx + 1 < tbl.length) {
 			g.modeIdx++;
@@ -948,8 +1054,8 @@ function playTick(g) {
 	const sp = speeds(g.level);
 	let hs = g.frightT > 0 ? sp.heroF : sp.hero;
 	if (fx.boots > 0) hs += (hs * 3 / 10) | 0;
-	moveGrid(h, hs, function (e) { heroDecide(g, e); });
-	const htx = ((tileOf(h.x) % COLS) + COLS) % COLS, hty = tileOf(h.y);
+	moveGrid(g.maze, h, hs, function (e) { heroDecide(g, e); });
+	const htx = ((tileOf(h.x) % g.maze.w) + g.maze.w) % g.maze.w, hty = tileOf(h.y);
 	eatAt(g, htx, hty);
 	if (fx.magnet > 0) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) eatAt(g, htx + dx, hty + dy);
 	if (g.fruit && Math.abs(g.fruit.x - h.x) < HIT && Math.abs(g.fruit.y - h.y) < HIT) {
@@ -973,7 +1079,17 @@ function playTick(g) {
 	}
 	if (g.chasers.some(function (c) { return c.dead; })) g.chasers = g.chasers.filter(function (c) { return !c.dead; });
 	if (collide(g)) return;
-	if (g.dotsLeft <= 0) {
+	if (g.cfg.escape) {
+		g.escT++;
+		if (htx === g.maze.exit[0] && hty === g.maze.exit[1]) {
+			const pts = 1000 * g.level + escapeBonus(g);
+			addScore(g, pts);
+			popup(g, h.x, h.y, pts);
+			g.phase = 'clear';
+			g.phaseT = 150;
+			g.events.push('clear');
+		}
+	} else if (g.dotsLeft <= 0) {
 		g.phase = 'clear';
 		g.phaseT = 150;
 		g.events.push('clear');
@@ -1048,6 +1164,15 @@ function hash(g) {
 	return h >>> 0;
 }
 
+/* escape: seconds left on the level clock, worth 20 points each when BYTE reaches the exit */
+function escapeTime(g) {
+	return Math.max(0, g.maze.par - Math.floor(g.escT / TPS));
+}
+
+function escapeBonus(g) {
+	return escapeTime(g) * 20;
+}
+
 function bonusFor(level) {
 	return BONUS[Math.min(level, BONUS.length) - 1];
 }
@@ -1057,7 +1182,7 @@ root.MazeCore = {
 	NONE: NONE, UP: UP, LEFT: LEFT, DOWN: DOWN, RIGHT: RIGHT, DX: DX, DY: DY, OPP: OPP,
 	C_PATH: C_PATH, C_WALL: C_WALL, C_HOUSE: C_HOUSE, C_DOOR: C_DOOR,
 	MODES: MODES, TWISTS: TWISTS, GANG: GANG, SPECIALS: SPECIALS, PICKUPS: PICKUPS, MAZES: MAZES, PACK: PACK,
-	Rng: Rng, bonusFor: bonusFor, cellAt: cellAt, create: create, hash: hash, heroCan: heroCan,
+	Rng: Rng, bonusFor: bonusFor, cellAt: cellAt, create: create, escapeMaze: escapeMaze, escapeTime: escapeTime, hash: hash, heroCan: heroCan,
 	mazeFor: mazeFor, normalizeTwists: normalizeTwists, parseMaze: parseMaze, proceduralMaze: proceduralMaze,
 	replay: replay, resolveConfig: resolveConfig, step: step, tileOf: tileOf
 };

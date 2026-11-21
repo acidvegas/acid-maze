@@ -17,6 +17,7 @@
 		procedural: ['A FRESH SYMMETRIC MAZE', 'EVERY LEVEL. NO DEAD', 'ENDS, EVER.'],
 		mayhem:     ['NINE POWER-UPS AND', 'SEVEN NEW CHASER TYPES', 'JOIN THE GANG.'],
 		darkness:   ['ONLY YOUR LIGHT IS', 'SAFE. THE GANG GLOWS', 'FAINTLY IN THE DARK.'],
+		escape:     ['A HUGE LABYRINTH. DODGE', 'THE GANG AND FIND THE', 'EXIT. FASTER PAYS MORE.'],
 		daily:      ['ONE SEED FOR EVERYONE', 'TODAY. TWISTS:', ''],
 		custom:     ['STACK THE TWISTS.', 'LEFT/RIGHT PICKS,', 'START TOGGLES.']
 	};
@@ -57,7 +58,7 @@
 
 	/* die: walk into the gang on purpose so scripted runs end quickly */
 	function botDir(g, die) {
-		const h = g.hero, W = M.COLS, Hh = M.ROWS;
+		const h = g.hero, W = g.maze.w, Hh = g.maze.h;
 		const hx = ((M.tileOf(h.x) % W) + W) % W, hy = M.tileOf(h.y);
 		const danger = new Uint8Array(W * Hh);
 		const threats = [];
@@ -76,6 +77,7 @@
 		});
 		const goal = new Uint8Array(W * Hh);
 		if (die) threats.forEach(function (t) { goal[t[1] * W + t[0]] = 1; });
+		else if (g.cfg.escape) goal[g.maze.exit[1] * W + g.maze.exit[0]] = 1;
 		else for (let i = 0; i < goal.length; i++) if (g.maze.dots[i]) goal[i] = 1;
 		if (!die) g.chasers.forEach(function (c) { if (c.fright && c.state === 'active') goal[M.tileOf(c.y) * W + ((M.tileOf(c.x) % W) + W) % W] = 2; });
 		if (g.pickup) goal[M.tileOf(g.pickup.y) * W + M.tileOf(g.pickup.x)] = 2;
@@ -432,7 +434,7 @@
 		R.drawHud(null, hiFor(mode), app.t, R.MODE_NAMES[mode]);
 		Font.center(x, 'SELECT GAME', 28, '#ff4fd8');
 		M.MODES.forEach(function (m, i) {
-			const y = 46 + i * 13, sel = i === app.modeIdx;
+			const y = 46 + i * 12, sel = i === app.modeIdx;
 			if (sel && blink(15)) Font.draw(x, '>', 36, y, '#ffd34a');
 			Font.draw(x, R.MODE_NAMES[m], 52, y, sel ? '#3ff0ff' : '#c9c3e6');
 		});

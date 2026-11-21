@@ -44,7 +44,7 @@ Every score on the leaderboard is verified: the browser records the input of eve
 
 ## Features
 
-- Eight modes, each with its own all time and today leaderboard
+- Nine modes, each with its own all time and today leaderboard
 - Every score is replayed on the server before it is stored, so a tampered run can't get on the board
 - Fits any screen with no scrolling: desktop, laptop, tablet, and phones held either way
 - Phones get a floating joystick that appears wherever your thumb lands, and coin, start, menu and sound buttons. The CRT shader starts off there *(it is slow on phone GPUs)* and can be turned back on
@@ -77,6 +77,7 @@ Each mode has its own leaderboard, all time and today.
 - **Procedural**: a new symmetric maze generated from the run seed every level, always fully connected and never a dead end.
 - **Mayhem**: power-ups and new chaser types join the gang.
 - **Darkness**: you only see a small light around BYTE, the gang glows faintly.
+- **Escape**: a labyrinth several screens big that scrolls with BYTE and grows every level. Find the exit while the gang patrols and hunts you when you get close. Reaching the exit scores 1,000 per level plus 20 for every second left on the clock, and dots and pills are scattered along the way.
 - **Daily**: one seed per day, the same for everyone, with a random mix of twists.
 - **Custom**: stack the twists you want *(pack or procedural mazes, shifting, mayhem, darkness)*.
 

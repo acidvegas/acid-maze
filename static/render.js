@@ -80,12 +80,13 @@ const Render = (function () {
 		['#ff4f6a', '#1f060a'], ['#9b7bff', '#0e0920'], ['#4fffc4', '#03190f'], ['#ffe94f', '#1c1a04']
 	];
 
-	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', daily: 'DAILY', custom: 'CUSTOM' };
+	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', escape: 'ESCAPE', daily: 'DAILY', custom: 'CUSTOM' };
 
 	let low, lx, out, gl = null, glProg = null, glTex = null, ctx2d = null;
 	let crt = true, curve = true;
 	const cache = {};
 	let mazeCache = null, mazeKey = '';
+	let camX = 0, camY = 0; // escape: top left of the visible part of the maze, in pixels
 
 	/* ---------- sprite building ---------- */
 
@@ -187,17 +188,17 @@ const Render = (function () {
 	/* ---------- maze ---------- */
 
 	function buildMaze(g) {
-		const m = g.maze, mw = M.COLS * 8, mh = M.ROWS * 8;
+		const m = g.maze, mw = m.w * 8, mh = m.h * 8;
 		const c = canvas(mw, mh), x = c.getContext('2d'), img = x.createImageData(mw, mh);
 		const pal = WALLS[m.wall % WALLS.length];
 		const line = hexRgb(g.cfg.darkness ? shade(pal[0], 0.8) : pal[0]), fill = hexRgb(pal[1]);
 		const isWall = function (tx, ty) {
-			if (ty < 0 || ty >= M.ROWS) return true;
-			if (tx < 0 || tx >= M.COLS) return M.cellAt(m, tx, ty) === M.C_WALL;
-			return m.cells[ty * M.COLS + tx] === M.C_WALL;
+			if (ty < 0 || ty >= m.h) return true;
+			if (tx < 0 || tx >= m.w) return M.cellAt(m, tx, ty) === M.C_WALL;
+			return m.cells[ty * m.w + tx] === M.C_WALL;
 		};
 		const solid = new Uint8Array(mw * mh), INSET = 3;
-		for (let ty = 0; ty < M.ROWS; ty++) for (let tx = 0; tx < M.COLS; tx++) {
+		for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
 			if (!isWall(tx, ty)) continue;
 			for (let py = 0; py < 8; py++) for (let px = 0; px < 8; px++) {
 				let ok = true;
@@ -224,6 +225,7 @@ const Render = (function () {
 			img.data[i * 4 + 3] = 255;
 		}
 		x.putImageData(img, 0, 0);
+		if (g.cfg.escape) return c;
 		// house box with its door
 		x.strokeStyle = pal[0];
 		x.lineWidth = 1;
@@ -241,7 +243,7 @@ const Render = (function () {
 	}
 
 	function drawMaze(g, t, flash) {
-		const key = g.level + ':' + g.maze.name + ':' + g.gates.map(function (q) { return q.closed ? 1 : 0; }).join('') + (flash ? 'f' : '');
+		const key = g.level + ':' + g.maze.name + ':' + (g.cfg.escape ? g.seed : '') + ':' + g.gates.map(function (q) { return q.closed ? 1 : 0; }).join('') + (flash ? 'f' : '');
 		if (key !== mazeKey || !mazeCache) {
 			mazeCache = buildMaze(g);
 			mazeKey = key;
@@ -265,16 +267,26 @@ const Render = (function () {
 		lx.fillStyle = '#ffe3c2';
 		for (let i = 0; i < dots.length; i++) {
 			if (dots[i] !== 1) continue;
-			lx.fillRect((i % M.COLS) * 8 + 3, OY + ((i / M.COLS) | 0) * 8 + 3, 2, 2);
+			lx.fillRect((i % g.maze.w) * 8 + 3, OY + ((i / g.maze.w) | 0) * 8 + 3, 2, 2);
 		}
 		if (Math.floor(t / 10) % 2 === 0 || g.phase !== 'play') {
 			lx.fillStyle = '#fff1dc';
 			for (let i = 0; i < dots.length; i++) {
 				if (dots[i] !== 2) continue;
-				const px = (i % M.COLS) * 8, py = OY + ((i / M.COLS) | 0) * 8;
+				const px = (i % g.maze.w) * 8, py = OY + ((i / g.maze.w) | 0) * 8;
 				lx.fillRect(px + 1, py + 2, 6, 4);
 				lx.fillRect(px + 2, py + 1, 4, 6);
 			}
+		}
+		if (g.cfg.escape) {
+			// the exit: a pulsing portal
+			const px = g.maze.exit[0] * 8, py = OY + g.maze.exit[1] * 8, k = Math.floor(t / 6) % 4;
+			lx.fillStyle = '#2fe6ff';
+			lx.fillRect(px - 1, py - 1, 10, 10);
+			lx.fillStyle = '#000';
+			lx.fillRect(px, py, 8, 8);
+			lx.fillStyle = ['#ff2fd6', '#ffffff', '#2fe6ff', '#ffffff'][k];
+			lx.fillRect(px + 3 - (k & 1), py + 3 - (k & 1), 2 + 2 * (k & 1), 2 + 2 * (k & 1));
 		}
 	}
 
@@ -404,7 +416,7 @@ const Render = (function () {
 	function drawPopups(g) {
 		g.popups.forEach(function (p) {
 			const txt = p.text, x = sx(p.x) - txt.length * 4, y = OY + sx(p.y) - 4 - Math.round((90 - p.t) / 10);
-			Font.draw(lx, txt, Math.max(0, Math.min(W - txt.length * 8, x)), y, /^\d+$/.test(txt) ? '#3ff0ff' : '#ffd34a');
+			Font.draw(lx, txt, Math.max(camX, Math.min(camX + W - txt.length * 8, x)), y, /^\d+$/.test(txt) ? '#3ff0ff' : '#ffd34a');
 		});
 	}
 
@@ -424,6 +436,11 @@ const Render = (function () {
 		for (let l = g.level; l >= Math.max(1, g.level - 6); l--) {
 			lx.drawImage(itemSprite(M.bonusFor(l)[0]), x, H - 13);
 			x -= 12;
+		}
+		if (g.cfg.escape && g.maze.exit) {
+			const left = String(M.escapeTime(g));
+			Font.draw(lx, 'T', 88, H - 12, '#ff4fd8');
+			Font.draw(lx, left, 98, H - 12, M.escapeTime(g) < 20 && Math.floor(t / 15) % 2 ? '#ff3355' : '#ffd34a');
 		}
 		if (g.cfg.mayhem && g.fx) {
 			let fx = 88;
@@ -507,10 +524,22 @@ const Render = (function () {
 		if (g.phase === 'intermission') {
 			drawIntermission(g, t);
 		} else {
+			if (g.cfg.escape) {
+				// the camera stays centered on BYTE, stopping at the edges of the maze
+				const vh = M.ROWS * 8;
+				camX = Math.max(0, Math.min(g.maze.w * 8 - W, sx(g.hero.x) - (W >> 1)));
+				camY = Math.max(0, Math.min(g.maze.h * 8 - vh, sx(g.hero.y) - (vh >> 1)));
+				lx.save();
+				lx.beginPath();
+				lx.rect(0, OY, W, vh);
+				lx.clip();
+				lx.translate(-camX, -camY);
+			} else camX = camY = 0;
 			drawMaze(g, t, g.phase === 'clear');
 			drawActors(g, t);
 			if (g.cfg.darkness) drawDarkness(g, t);
 			drawPopups(g);
+			if (g.cfg.escape) lx.restore();
 			drawPhaseText(g, t);
 		}
 		drawHud(g, hi, t, label);
