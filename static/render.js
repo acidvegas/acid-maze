@@ -243,7 +243,7 @@ const Render = (function () {
 	}
 
 	function drawMaze(g, t, flash) {
-		const key = g.level + ':' + g.maze.name + ':' + (g.cfg.escape ? g.seed : '') + ':' + g.gates.map(function (q) { return q.closed ? 1 : 0; }).join('') + (flash ? 'f' : '');
+		const key = g.level + ':' + g.maze.name + ':' + g.seed + ':' + g.gates.map(function (q) { return q.closed ? 1 : 0; }).join('') + (flash ? 'f' : '');
 		if (key !== mazeKey || !mazeCache) {
 			mazeCache = buildMaze(g);
 			mazeKey = key;
