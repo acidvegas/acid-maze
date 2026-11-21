@@ -368,7 +368,7 @@ const Render = (function () {
 			lx.fillStyle = '#1a0a2e';
 			lx.fillRect(px + 2, py + 2, 4, 4);
 		});
-		const angry = g.frightT > 0 && !(g.frightT < 120 && Math.floor(g.frightT / 12) % 2);
+		const angry = g.frightT > 0 && !g.hero.immune && !(g.frightT < 120 && Math.floor(g.frightT / 12) % 2);
 		g.prey.forEach(function (p) {
 			if (p.caught) return;
 			if (p.dir === M.LEFT || p.dir === M.RIGHT) p.face = p.dir;
@@ -377,8 +377,8 @@ const Render = (function () {
 		});
 		const h = g.hero, look = h.dir || M.LEFT;
 		let mode = 'normal';
-		if (g.phase === 'dying') mode = 'eyes';
-		else if (g.frightT > 0) mode = g.frightT < 120 && Math.floor(g.frightT / 12) % 2 ? 'flash' : 'fright';
+		if (g.phase === 'dying' || h.eyes) mode = 'eyes';
+		else if (g.frightT > 0 && !h.immune) mode = g.frightT < 120 && Math.floor(g.frightT / 12) % 2 ? 'flash' : 'fright';
 		drawSprite(chaserSprite(g.cfg.member, Math.floor(t / 8) % 2, look, mode), sx(h.x), OY + sx(h.y) - 6, false);
 	}
 

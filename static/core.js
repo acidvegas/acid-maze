@@ -993,13 +993,17 @@ function usePickup(g, type) {
 /* ---------- hunter: the player is one of the gang, four AI BYTEs eat the dots ---------- */
 
 const ABILITY_CD = { razor: 0, vex: 360, murk: 480, fizz: 600 };
+const PREY_SPEED = 75, MUNCH = 8; // hunter balance: BYTE speed as % of the hunter's (+1 per level, up to 95), ticks a BYTE stops on each dot
 
 function resetHunt(g) {
 	g.blocks.forEach(function (b) { g.maze.cells[b.y * g.maze.w + b.x] = C_PATH; });
 	g.blocks = [];
-	g.hero = { x: 14 * TILE, y: 11 * TILE + HALF, dir: LEFT, want: NONE };
+	g.hero = { x: 14 * TILE, y: 11 * TILE + HALF, dir: LEFT, want: NONE, eyes: false, immune: false };
 	g.fx = { boots: 0, freeze: 0, magnet: 0, phase: 0, double: 0, shield: false };
 	g.chasers = [];
+	g.hdKey = '';
+	g.homeD = null;
+	g.halfKey = -1;
 	g.frightT = 0;
 	g.abil = 0;
 	g.huntT = 0;
@@ -1010,32 +1014,199 @@ function resetHunt(g) {
 	}
 }
 
-function preyDecide(g, p) {
-	const tx = tileOf(p.x), ty = tileOf(p.y), hx = tileOf(g.hero.x), hy = tileOf(g.hero.y);
-	const flee = g.frightT === 0 && dist2(tx, ty, hx, hy) <= 49;
-	const opts = [];
-	for (let d = 1; d <= 4; d++) if ((flee || d !== OPP[p.dir]) && heroCan(g, tx + DX[d], ty + DY[d])) opts.push(d);
-	if (!opts.length) { p.dir = p.dir && heroCan(g, tx + DX[OPP[p.dir]], ty + DY[OPP[p.dir]]) ? OPP[p.dir] : NONE; return; }
-	let t = null, away = false;
-	if (g.frightT > 0) t = [hx, hy];
-	else if (flee) { t = [hx, hy]; away = true; }
-	else if (g.rng.int(5) === 0) { p.dir = opts[g.rng.int(opts.length)]; return; }
-	else {
-		const m = g.maze;
-		let bd = 1e9;
-		for (let i = 0; i < m.dots.length; i++) {
-			if (!m.dots[i]) continue;
-			const d = dist2(tx, ty, i % m.w, (i / m.w) | 0);
-			if (d < bd) { bd = d; t = [i % m.w, (i / m.w) | 0]; }
+/* breadth first walk over the open tiles from (sx, sy): steps to every tile, -1 where it can't reach */
+function pathDist(g, sx, sy) {
+	const m = g.maze, w = m.w, dist = new Int16Array(w * m.h).fill(-1);
+	walkStart(w * m.h);
+	const q = WALK.queue;
+	let len = 1;
+	q[0] = sy * w + sx;
+	dist[q[0]] = 0;
+	for (let qi = 0; qi < len; qi++) {
+		const i = q[qi], x = i % w, y = (i / w) | 0;
+		for (let d = 1; d <= 4; d++) {
+			const ny = y + DY[d];
+			if (ny < 0 || ny >= m.h) continue;
+			const j = ny * w + (x + DX[d] + w) % w;
+			if (dist[j] < 0 && m.cells[j] === C_PATH) { dist[j] = dist[i] + 1; q[len++] = j; }
 		}
-		if (!t) t = [hx, hy];
 	}
-	let best = opts[0], bd = away ? -1 : Infinity;
-	opts.forEach(function (d) {
-		const dd = dist2(tx + DX[d], ty + DY[d], t[0], t[1]);
-		if (away ? dd > bd : dd < bd) { bd = dd; best = d; }
-	});
-	p.dir = best;
+	return dist;
+}
+
+/* the hunter's distance map, rebuilt only when the hunter changes tile or a wall block comes or goes */
+function hunterDist(g) {
+	const h = g.hero, key = tileOf(h.y) * g.maze.w + ((tileOf(h.x) % g.maze.w) + g.maze.w) % g.maze.w + ':' + g.blocks.length + ':' + g.level;
+	if (g.hdKey !== key + ':' + h.dir) {
+		g.hd = pathDist(g, ((tileOf(h.x) % g.maze.w) + g.maze.w) % g.maze.w, tileOf(h.y));
+		g.hdNext = null;
+		g.hdKey = key + ':' + h.dir;
+	}
+	return g.hd;
+}
+
+/* the same from the hunter's next tile, to tell who it's heading for; only built when a BYTE nearby asks */
+function hunterNextDist(g) {
+	if (!g.hdNext) {
+		const next = hunterAhead(g, 1);
+		g.hdNext = pathDist(g, next % g.maze.w, (next / g.maze.w) | 0);
+	}
+	return g.hdNext;
+}
+
+/* scratch buffers for the walks below, reused so a replay doesn't spend its time allocating: a tile is visited
+ * this walk when its stamp matches the walk's number */
+const WALK = { stamp: new Int32Array(0), first: new Int8Array(0), depth: new Int16Array(0), queue: new Int32Array(0), n: 0 };
+
+function walkStart(size) {
+	if (WALK.stamp.length < size) {
+		WALK.stamp = new Int32Array(size);
+		WALK.first = new Int8Array(size);
+		WALK.depth = new Int16Array(size);
+		WALK.queue = new Int32Array(size);
+		WALK.n = 0;
+	}
+	return ++WALK.n;
+}
+
+/* walk from (tx, ty) toward the first tile goal() accepts, only through tiles ok(tile, steps) allows; returns the
+ * first step or 0 */
+function seek(g, tx, ty, goal, ok) {
+	const m = g.maze, w = m.w, n = walkStart(w * m.h), stamp = WALK.stamp, first = WALK.first, depth = WALK.depth, q = WALK.queue;
+	let len = 1;
+	q[0] = ty * w + tx;
+	stamp[q[0]] = n;
+	depth[q[0]] = 0;
+	for (let qi = 0; qi < len; qi++) {
+		const i = q[qi], x = i % w, y = (i / w) | 0;
+		if (qi > 0 && goal(i)) return first[i];
+		for (let d = 1; d <= 4; d++) {
+			const nx = (x + DX[d] + w) % w, ny = y + DY[d];
+			if (ny < 0 || ny >= m.h) continue;
+			const j = ny * w + nx;
+			if (stamp[j] === n || m.cells[j] !== C_PATH || !ok(j, depth[i] + 1)) continue;
+			stamp[j] = n;
+			depth[j] = depth[i] + 1;
+			first[j] = qi === 0 ? d : first[i];
+			q[len++] = j;
+		}
+	}
+	return 0;
+}
+
+/* room to run: tiles reachable from (nx, ny), one step away from the BYTE at `from`, that the BYTE gets to before
+ * the hunter, up to 16 steps out. A dead end the hunter can close off has almost none */
+function room(g, from, nx, ny, hd) {
+	const m = g.maze, w = m.w, n = walkStart(w * m.h), stamp = WALK.stamp, depth = WALK.depth, q = WALK.queue;
+	let len = 1, count = 0;
+	q[0] = ny * w + nx;
+	stamp[q[0]] = n;
+	stamp[from] = n;
+	depth[q[0]] = 1;
+	for (let qi = 0; qi < len; qi++) {
+		const i = q[qi], x = i % w, y = (i / w) | 0;
+		count++;
+		if (depth[i] >= 16) continue;
+		for (let d = 1; d <= 4; d++) {
+			const jx = (x + DX[d] + w) % w, jy = y + DY[d];
+			if (jy < 0 || jy >= m.h) continue;
+			const j = jy * w + jx;
+			if (stamp[j] === n || m.cells[j] !== C_PATH || (hd[j] >= 0 && hd[j] <= depth[i] + 1)) continue;
+			stamp[j] = n;
+			depth[j] = depth[i] + 1;
+			q[len++] = j;
+		}
+	}
+	return count;
+}
+
+/* dots left in the left (0) or right (1) half of the maze, counted once per BYTE meal rather than per decision */
+function halfDots(g, side) {
+	if (g.halfKey !== g.dotsLeft) {
+		const m = g.maze;
+		g.halves = [0, 0];
+		for (let i = 0; i < m.dots.length; i++) if (m.dots[i] === 1) g.halves[i % m.w < m.w / 2 ? 0 : 1]++;
+		g.halfKey = g.dotsLeft;
+	}
+	return g.halves[side];
+}
+
+/* the tile up to n steps ahead of the hunter along its heading */
+function hunterAhead(g, n) {
+	const h = g.hero, w = g.maze.w;
+	let x = ((tileOf(h.x) % w) + w) % w, y = tileOf(h.y);
+	for (let k = 0; k < n && h.dir; k++) {
+		const nx = (x + DX[h.dir] + w) % w, ny = y + DY[h.dir];
+		if (!heroCan(g, nx, ny)) break;
+		x = nx;
+		y = ny;
+	}
+	return y * w + x;
+}
+
+/* BYTE roles: 0 and 1 gather opposite halves of the maze, 2 runs for a power pill when the hunter gets close to
+ * anyone, 3 is bold and gathers right under the hunter's nose. Everyone flees toward the tiles they can reach
+ * before the hunter (so never into a dead end the hunter can close), and grabs a pill instead when one is closer
+ * to them than to the hunter. Powered up, they hunt the hunter together: two straight at it, two cutting it off. */
+function preyDecide(g, p) {
+	const m = g.maze, w = m.w, tx = ((tileOf(p.x) % w) + w) % w, ty = tileOf(p.y), here = ty * w + tx, h = g.hero;
+	const hd = hunterDist(g), threat = !h.eyes, pills = function (i) { return m.dots[i] === 2; };
+	const powered = g.frightT > 0 && !h.immune;
+	let dir = 0;
+	if (powered && threat) {
+		const target = p.id === 1 ? hunterAhead(g, 4) : (p.id === 2 ? hunterAhead(g, 8) : hd.indexOf(0));
+		dir = seek(g, tx, ty, function (i) { return i === target; }, function () { return true; });
+	} else if (threat) {
+		const near = hd[here], danger = p.id === 3 ? 5 : 9;
+		let closing = near >= 0 && near <= 3;
+		// the hunter is coming for us when its next step along its heading is closer to us than where it is now
+		if (!closing && near >= 0 && near <= danger && h.dir) closing = hunterNextDist(g)[here] >= 0 && hunterNextDist(g)[here] < near;
+		const teamNear = g.prey.some(function (o) { return !o.caught && hd[tileOf(o.y) * w + ((tileOf(o.x) % w) + w) % w] <= 12; });
+		const first = function (i) { return hd[i] < 0 || near < 0; };
+		if (near >= 0 && near <= danger && closing) {
+			// beat the hunter to a pill if one is closer to us, otherwise run where the hunter can't cut us off
+			dir = seek(g, tx, ty, pills, function (j, steps) { return first(j) || steps < hd[j]; });
+			if (!dir) {
+				let best = -1;
+				for (let d = 1; d <= 4; d++) {
+					const nx = (tx + DX[d] + w) % w, ny = ty + DY[d];
+					if (ny < 0 || ny >= m.h || !heroCan(g, nx, ny)) continue;
+					const n = ny * w + nx;
+					if (hd[n] >= 0 && hd[n] <= 1) continue;
+					const score = room(g, here, nx, ny, hd) * 64 + hd[n];
+					if (score > best) { best = score; dir = d; }
+				}
+			}
+		} else if (p.id === 2 && teamNear) {
+			dir = seek(g, tx, ty, pills, function (j) { return hd[j] < 0 || hd[j] > 3; });
+		}
+		if (!dir) {
+			// gather: nearest dot (in our half for the gatherers) along a path that keeps clear of the hunter
+			const keep = p.id === 3 ? 2 : 5, half = function (i) { return p.id > 1 || (p.id === 0) === (i % w < w / 2); };
+			const ok = function (j) { return m.dots[j] !== 2 && (hd[j] < 0 || hd[j] > keep); }; // pills are saved for emergencies
+			if (p.id <= 1 && halfDots(g, p.id)) dir = seek(g, tx, ty, function (i) { return m.dots[i] && half(i); }, ok);
+			dir = dir || seek(g, tx, ty, function (i) { return m.dots[i]; }, ok) ||
+				seek(g, tx, ty, function (i) { return m.dots[i]; }, function (j) { return hd[j] < 0 || hd[j] > keep; }) || // only pills left
+				seek(g, tx, ty, function (i) { return m.dots[i]; }, function () { return true; }); // only dots by the hunter left: risk it
+		}
+	} else dir = seek(g, tx, ty, function (i) { return m.dots[i] === 1; }, function (j) { return m.dots[j] !== 2; }) || seek(g, tx, ty, function (i) { return m.dots[i]; }, function () { return true; });
+	if (dir) { p.dir = dir; return; }
+	// nothing to do: keep going, or turn wherever is open
+	if (p.dir && heroCan(g, tx + DX[p.dir], ty + DY[p.dir])) return;
+	p.dir = NONE;
+	for (let d = 1; d <= 4; d++) if (heroCan(g, tx + DX[d], ty + DY[d])) { p.dir = d; break; }
+}
+
+/* the hunter's eyes take the shortest way home to the house door */
+function eyesDecide(g, h) {
+	const w = g.maze.w, tx = ((tileOf(h.x) % w) + w) % w, ty = tileOf(h.y);
+	if (!g.homeD) g.homeD = pathDist(g, 14, 11);
+	let best = h.dir, bd = 1e9;
+	for (let d = 1; d <= 4; d++) {
+		const nx = (tx + DX[d] + w) % w, ny = ty + DY[d], v = ny >= 0 && ny < g.maze.h ? g.homeD[ny * w + nx] : -1;
+		if (v >= 0 && v < bd && heroCan(g, nx, ny)) { bd = v; best = d; }
+	}
+	h.dir = best;
 }
 
 function useAbility(g) {
@@ -1069,14 +1240,26 @@ function useAbility(g) {
 
 function catchPrey(g) {
 	const h = g.hero;
+	if (h.eyes) return false;
 	for (let i = 0; i < g.prey.length; i++) {
 		const p = g.prey[i];
 		if (p.caught || Math.abs(wrapDelta(g.maze, p.x - h.x)) >= HIT || Math.abs(p.y - h.y) >= HIT) continue;
-		if (g.frightT > 0) {
-			g.phase = 'dying';
-			g.phaseT = 150;
-			g.events.push('death');
-			return true;
+		if (g.frightT > 0 && !h.immune) {
+			// caught by a powered BYTE: costs a life, and the hunter's eyes race home while the BYTEs carry on
+			if (g.lives <= 1) {
+				g.phase = 'dying';
+				g.phaseT = 150;
+				g.events.push('death');
+				return true;
+			}
+			g.lives--;
+			g.clean = false;
+			h.eyes = true;
+			h.want = NONE;
+			g.homeD = null;
+			popup(g, p.x, p.y, 'GOTCHA');
+			g.events.push('eat');
+			return false;
 		}
 		const n = g.prey.filter(function (q) { return q.caught; }).length, pts = 200 << n;
 		p.caught = true;
@@ -1089,19 +1272,30 @@ function catchPrey(g) {
 }
 
 function hunterTick(g) {
-	const h = g.hero, sp = speeds(g.level), preyS = (sp.chaser * Math.min(95, 73 + 2 * g.level) / 100) | 0;
+	const h = g.hero, sp = speeds(g.level), preyS = (sp.hero * Math.min(95, PREY_SPEED + g.level) / 100) | 0;
 	g.huntT++;
-	if (g.frightT > 0) g.frightT--;
+	if (g.frightT > 0 && --g.frightT === 0) h.immune = false;
 	if (g.abil > 0) g.abil--;
 	g.blocks = g.blocks.filter(function (b) {
 		if (--b.t > 0) return true;
 		g.maze.cells[b.y * g.maze.w + b.x] = C_PATH;
 		return false;
 	});
-	if (g.abilityIn && g.abil === 0 && g.cfg.member !== 'razor') useAbility(g);
-	if (h.want && h.want === OPP[h.dir]) h.dir = h.want;
-	lateTurn(g, h);
-	moveGrid(g.maze, h, g.cfg.member === 'razor' ? (sp.hero * 115 / 100) | 0 : sp.hero, function (e) { heroDecide(g, e); });
+	if (h.eyes) {
+		moveGrid(g.maze, h, 480, function (e) { eyesDecide(g, e); });
+		if (tileOf(h.y) === 11 && (tileOf(h.x) === 13 || tileOf(h.x) === 14)) {
+			h.x = 14 * TILE;
+			h.y = 11 * TILE + HALF;
+			h.dir = LEFT;
+			h.eyes = false;
+			h.immune = g.frightT > 0; // back from the house the hunter is a threat again, like an eaten chaser
+		}
+	} else {
+		if (g.abilityIn && g.abil === 0 && g.cfg.member !== 'razor') useAbility(g);
+		if (h.want && h.want === OPP[h.dir]) h.dir = h.want;
+		lateTurn(g, h);
+		moveGrid(g.maze, h, g.cfg.member === 'razor' ? (sp.hero * 115 / 100) | 0 : sp.hero, function (e) { heroDecide(g, e); });
+	}
 	if (catchPrey(g)) return;
 	for (let i = 0; i < g.prey.length; i++) {
 		const p = g.prey[i];
@@ -1113,9 +1307,10 @@ function hunterTick(g) {
 		if (!d) continue;
 		g.maze.dots[j] = 0;
 		g.dotsLeft--;
-		p.munch = Math.max(20, 40 - 2 * (g.level - 1)); // a BYTE stops to eat each dot, less on later levels
+		p.munch = MUNCH;
 		if (d === 2) {
 			g.frightT = Math.max(120, 360 - 30 * (g.level - 1));
+			h.immune = false;
 			g.events.push('pill');
 		}
 	}

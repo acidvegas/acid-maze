@@ -298,7 +298,7 @@
 	function updateSiren(g) {
 		if (g.phase !== 'play') { Sfx.setSiren('off'); return; }
 		let mode = 'chase';
-		if (g.chasers.some(function (c) { return c.state === 'eyes' || c.state === 'entering'; })) mode = 'eyes';
+		if (g.chasers.some(function (c) { return c.state === 'eyes' || c.state === 'entering'; }) || (g.cfg.hunter && g.hero.eyes)) mode = 'eyes';
 		else if (g.frightT > 0) mode = 'fright';
 		let level = 1 - g.dotsLeft / Math.max(1, g.maze.dotCount);
 		if (g.cfg.escape && mode === 'chase') {
