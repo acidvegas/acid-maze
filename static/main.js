@@ -18,6 +18,7 @@
 		mayhem:     ['NINE POWER-UPS AND', 'SEVEN NEW CHASER TYPES', 'JOIN THE GANG.'],
 		darkness:   ['ONLY YOUR LIGHT IS', 'SAFE. THE GANG GLOWS', 'FAINTLY IN THE DARK.'],
 		escape:     ['A HUGE LABYRINTH. DODGE', 'THE GANG AND FIND THE', 'EXIT. FASTER PAYS MORE.'],
+		survival:   ['ENDLESS DOTS. A NEW', 'CHASER EVERY 30 SECS.', 'HOW LONG CAN YOU LAST?'],
 		daily:      ['ONE SEED FOR EVERYONE', 'TODAY. TWISTS:', ''],
 		custom:     ['STACK THE TWISTS.', 'LEFT/RIGHT PICKS,', 'START TOGGLES.']
 	};
@@ -446,7 +447,7 @@
 		R.drawHud(null, hiFor(mode), app.t, R.MODE_NAMES[mode]);
 		Font.center(x, 'SELECT GAME', 28, '#ff4fd8');
 		M.MODES.forEach(function (m, i) {
-			const y = 46 + i * 12, sel = i === app.modeIdx;
+			const y = 40 + i * 10, sel = i === app.modeIdx;
 			if (sel && blink(15)) Font.draw(x, '>', 36, y, '#ffd34a');
 			Font.draw(x, R.MODE_NAMES[m], 52, y, sel ? '#3ff0ff' : '#c9c3e6');
 		});

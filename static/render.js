@@ -80,7 +80,7 @@ const Render = (function () {
 		['#ff4f6a', '#1f060a'], ['#9b7bff', '#0e0920'], ['#4fffc4', '#03190f'], ['#ffe94f', '#1c1a04']
 	];
 
-	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', escape: 'ESCAPE', daily: 'DAILY', custom: 'CUSTOM' };
+	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', escape: 'ESCAPE', survival: 'SURVIVAL', daily: 'DAILY', custom: 'CUSTOM' };
 
 	let low, lx, out, gl = null, glProg = null, glTex = null, ctx2d = null;
 	let crt = true, curve = true;
@@ -441,6 +441,11 @@ const Render = (function () {
 			const left = String(M.escapeTime(g));
 			Font.draw(lx, 'T', 88, H - 12, '#ff4fd8');
 			Font.draw(lx, left, 98, H - 12, M.escapeTime(g) < 20 && Math.floor(t / 15) % 2 ? '#ff3355' : '#ffd34a');
+		}
+		if (g.cfg.survival) {
+			const s = Math.floor(g.survT / M.TPS);
+			Font.draw(lx, 'T', 88, H - 12, '#ff4fd8');
+			Font.draw(lx, Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), 98, H - 12, '#ffd34a');
 		}
 		if (g.cfg.mayhem && g.fx) {
 			let fx = 88;

@@ -19,7 +19,7 @@ const C_PATH = 0, C_WALL = 1, C_HOUSE = 2, C_DOOR = 3;
 const HIT = 6 * PX;
 const SIGHT = 64; // escape: squared tile distance at which a patrolling chaser spots BYTE
 
-const MODES = ['classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'daily', 'custom'];
+const MODES = ['classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'survival', 'daily', 'custom'];
 const TWISTS = ['pack', 'procedural', 'shifting', 'mayhem', 'darkness', 'escape'];
 const GANG = ['razor', 'vex', 'murk', 'fizz'];
 const SPECIALS = ['shard', 'warp', 'phaze', 'echo', 'dozer', 'lurk', 'munch'];
@@ -187,13 +187,14 @@ Rng.prototype.int = function (n) {
 /* ---------- config ---------- */
 
 function resolveConfig(mode, seed, twists) {
-	const cfg = { mode: mode, maze: 'classic', shifting: false, mayhem: false, darkness: false, escape: false };
+	const cfg = { mode: mode, maze: 'classic', shifting: false, mayhem: false, darkness: false, escape: false, survival: false };
 	if (mode === 'pack') cfg.maze = 'pack';
 	else if (mode === 'shifting') { cfg.maze = 'pack'; cfg.shifting = true; }
 	else if (mode === 'procedural') cfg.maze = 'procedural';
 	else if (mode === 'mayhem') cfg.mayhem = true;
 	else if (mode === 'darkness') { cfg.maze = 'pack'; cfg.darkness = true; }
 	else if (mode === 'escape') { cfg.maze = 'escape'; cfg.escape = true; }
+	else if (mode === 'survival') cfg.survival = true;
 	else if (mode === 'daily') {
 		const r = new Rng(seed ^ 0x5EED);
 		cfg.maze = ['classic', 'pack', 'procedural'][r.int(3)];
@@ -568,7 +569,7 @@ function create(opts) {
 		tick: 0, score: 0, lives: 3, level: 1, extra: false, over: false,
 		phase: 'start', phaseT: 240, events: [], popups: [],
 		maze: null, hero: null, chasers: [], gates: [], gateGroup: 0, gateT: 0,
-		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0, escT: 0,
+		dotsLeft: 0, dotsEaten: 0, lifeDots: 0, frightT: 0, combo: 0, freezeT: 0, escT: 0, survT: 0, survAdded: 0,
 		modeIdx: 0, modeT: 0, fruit: null, fruitsSpawned: 0,
 		pickup: null, pickupT: 600, fx: null, decoy: null, interKind: 0, nextId: 1
 	};
@@ -660,6 +661,13 @@ function resetActors(g) {
 			g.chasers.push(c);
 		}
 	}
+	for (let i = 0; i < g.survAdded; i++) g.chasers.push(survivor(g, (240 + i * 120) * f / 100 | 0));
+}
+
+/* survival: one more chaser from the whole cast, released from the house */
+function survivor(g, release) {
+	const pool = GANG.concat(SPECIALS);
+	return newChaser(g, pool[g.rng.int(pool.length)], g.rng.int(3), release);
 }
 
 
@@ -1098,6 +1106,23 @@ function playTick(g) {
 			popup(g, h.x, h.y, pts);
 			g.phase = 'clear';
 			g.phaseT = 150;
+			g.events.push('clear');
+		}
+	} else if (g.cfg.survival) {
+		// survival: 10 points a second, one more chaser every 30s up to 10, a little faster every minute, dots refill
+		g.survT++;
+		if (g.survT % TPS === 0) addScore(g, 10);
+		if (g.survT % (TPS * 30) === 0 && 4 + g.survAdded < 10) {
+			g.survAdded++;
+			g.chasers.push(survivor(g, 0));
+			g.events.push('wake');
+		}
+		if (g.survT % (TPS * 60) === 0 && g.level < 20) g.level++;
+		if (g.dotsLeft <= 0) {
+			const fresh = mazeFor(g.cfg, g.seed, 1);
+			g.maze.dots.set(fresh.dots);
+			g.dotsLeft = fresh.dotCount;
+			g.dotsEaten = 0;
 			g.events.push('clear');
 		}
 	} else if (g.dotsLeft <= 0) {
