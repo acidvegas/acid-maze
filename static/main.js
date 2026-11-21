@@ -291,7 +291,17 @@
 		let mode = 'chase';
 		if (g.chasers.some(function (c) { return c.state === 'eyes' || c.state === 'entering'; })) mode = 'eyes';
 		else if (g.frightT > 0) mode = 'fright';
-		if (mode !== Sfx.sirenMode() || app.t % 30 === 0) Sfx.setSiren(mode, 1 - g.dotsLeft / Math.max(1, g.maze.dotCount));
+		let level = 1 - g.dotsLeft / Math.max(1, g.maze.dotCount);
+		if (g.cfg.escape && mode === 'chase') {
+			// escape: the siren only sounds while someone hunts BYTE, rising as the nearest hunter closes in
+			let near = 1e9;
+			g.chasers.forEach(function (c) {
+				if (c.state === 'active' && c.alert > 0) near = Math.min(near, Math.hypot(M.tileOf(c.x) - M.tileOf(g.hero.x), M.tileOf(c.y) - M.tileOf(g.hero.y)));
+			});
+			if (near > 1e8) mode = 'off';
+			level = Math.max(0, 1 - near / 12);
+		}
+		if (mode !== Sfx.sirenMode() || app.t % 30 === 0) Sfx.setSiren(mode, level);
 	}
 
 	function newDemo() {
