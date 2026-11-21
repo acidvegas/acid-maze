@@ -29,8 +29,9 @@ PUBLIC_URL    = os.environ.get('MAZE_PUBLIC_URL', '').rstrip('/') # canonical si
 PROXIES       = int(os.environ.get('MAZE_PROXIES', '0')) # reverse proxies in front of the app, so the real client IP is used
 REPLAY_JS     = os.path.join(BASE_DIR, 'replay.js')
 CACHE_VERSION = int(time.time())
-MODES         = ('classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'survival', 'daily', 'custom')
-MODE_NAMES    = {'classic': 'Classic', 'pack': 'Maze Pack', 'shifting': 'Shifting', 'procedural': 'Procedural', 'mayhem': 'Mayhem', 'darkness': 'Darkness', 'escape': 'Escape', 'survival': 'Survival', 'daily': 'Daily', 'custom': 'Custom'}
+MODES         = ('classic', 'pack', 'shifting', 'procedural', 'mayhem', 'darkness', 'escape', 'survival', 'hunter', 'daily', 'custom')
+MODE_NAMES    = {'classic': 'Classic', 'pack': 'Maze Pack', 'shifting': 'Shifting', 'procedural': 'Procedural', 'mayhem': 'Mayhem', 'darkness': 'Darkness', 'escape': 'Escape', 'survival': 'Survival', 'hunter': 'Hunter', 'daily': 'Daily', 'custom': 'Custom'}
+GANG          = ('razor', 'vex', 'murk', 'fizz') # hunter mode: the gang member played
 TWISTS        = ('pack', 'procedural', 'shifting', 'mayhem', 'darkness', 'escape')
 MAX_BODY      = 512 * 1024
 MAX_RUNS      = 60_000
@@ -378,6 +379,10 @@ def post_run():
 		if any(p not in TWISTS for p in parts):
 			return jsonify(error='unknown twist'), 400
 		twists = '+'.join(t for t in TWISTS if t in parts)
+	elif mode == 'hunter':
+		twists = str(data.get('twists', ''))
+		if twists not in GANG:
+			return jsonify(error='unknown gang member'), 400
 	if limited('run', request.remote_addr):
 		return jsonify(error='too many runs, wait a few minutes'), 429
 	user_id, username = None, None
@@ -418,7 +423,7 @@ def post_submit(run_id: str):
 		return jsonify(error='input log too large'), 413
 	total = 0
 	for item in inputs:
-		if not (isinstance(item, list) and len(item) == 2 and all(type(v) is int for v in item) and 0 <= item[0] <= 4 and 1 <= item[1] <= MAX_TICKS):
+		if not (isinstance(item, list) and len(item) == 2 and all(type(v) is int for v in item) and (item[0] & 7) <= 4 and 0 <= item[0] <= 12 and 1 <= item[1] <= MAX_TICKS):
 			return jsonify(error='malformed input log'), 400
 		total += item[1]
 	if total > MAX_TICKS:

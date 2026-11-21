@@ -99,6 +99,21 @@ M.MODES.forEach(function (mode) {
 });
 const x1 = run('custom', 4321, 30000, 7, 'escape+mayhem+darkness'), x2 = run('custom', 4321, 30000, 7, 'escape+mayhem+darkness');
 check('determinism custom escape+mayhem+darkness (score ' + x1.score + ', level ' + x1.level + ', chasers ' + x1.chasers.length + ')', M.hash(x1) === M.hash(x2) && x1.cfg.escape && x1.cfg.mayhem);
+['vex', 'murk', 'fizz'].forEach(function (k) {
+	const go = function () {
+		const g = M.create({ mode: 'hunter', seed: 99, twists: k }), r = new M.Rng(3);
+		let d = 2, used = 0;
+		for (let t = 0; t < 20000 && !g.over; t++) {
+			if (r.int(40) === 0) d = 1 + r.int(4);
+			const before = g.abil;
+			M.step(g, d | (r.int(90) === 0 ? 8 : 0));
+			if (g.abil > before) used++;
+		}
+		return [g, used];
+	};
+	const a = go(), b = go();
+	check('determinism hunter ' + k + ' (ability used ' + a[1] + 'x, score ' + a[0].score + ')', a[1] > 0 && M.hash(a[0]) === M.hash(b[0]) && a[0].cfg.member === k);
+});
 const c1 = run('classic', 1, 6000, 5), c2 = run('classic', 1, 6000, 6);
 check('different inputs diverge', M.hash(c1) !== M.hash(c2));
 const p1 = M.proceduralMaze(111, 1), p2 = M.proceduralMaze(222, 1);

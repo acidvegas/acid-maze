@@ -167,7 +167,8 @@ class ApiTests(unittest.TestCase):
 		self.assertEqual(self.submit(run_id, [[1, maze.MAX_TICKS], [2, 5]]).status_code, 413)
 		big = self.client.post(f'/api/run/{run_id}/submit', data='x' * (maze.MAX_BODY + 10), content_type='application/json')
 		self.assertEqual(big.status_code, 413)
-		self.assertEqual(self.submit(run_id, [[9, 1]]).status_code, 400)
+		self.assertEqual(self.submit(run_id, [[5, 1]]).status_code, 400)
+		self.assertEqual(self.submit(run_id, [[13, 1]]).status_code, 400)
 
 
 	def test_recorded_run_replays_to_same_score(self):
@@ -205,6 +206,8 @@ class ApiTests(unittest.TestCase):
 		self.assertEqual(self.client.post('/api/run', json={'mode': 'custom', 'twists': 'mayhem+godmode'}).status_code, 400)
 		j = self.client.post('/api/run', json={'mode': 'custom', 'twists': 'darkness+mayhem'}).get_json()
 		self.assertEqual(j['twists'], 'mayhem+darkness')
+		self.assertEqual(self.client.post('/api/run', json={'mode': 'hunter', 'twists': 'byte'}).status_code, 400)
+		self.assertEqual(self.client.post('/api/run', json={'mode': 'hunter', 'twists': 'vex'}).get_json()['twists'], 'vex')
 
 
 	def test_tampered_log_scores_differently(self):

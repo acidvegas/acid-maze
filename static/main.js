@@ -19,14 +19,16 @@
 		darkness:   ['ONLY YOUR LIGHT IS', 'SAFE. THE GANG GLOWS', 'FAINTLY IN THE DARK.'],
 		escape:     ['A HUGE LABYRINTH. DODGE', 'THE GANG AND FIND THE', 'EXIT. FASTER PAYS MORE.'],
 		survival:   ['ENDLESS DOTS. A NEW', 'CHASER EVERY 30 SECS.', 'HOW LONG CAN YOU LAST?'],
+		hunter:     ['PLAY THE GANG. CATCH', 'ALL 4 BYTES BEFORE', 'THEY CLEAR THE DOTS.'],
 		daily:      ['ONE SEED FOR EVERYONE', 'TODAY. TWISTS:', ''],
 		custom:     ['STACK THE TWISTS.', 'LEFT/RIGHT PICKS,', 'START TOGGLES.']
 	};
+	const ABILITY_INFO = { razor: 'FASTEST OF THE GANG', vex: 'START: DASH AHEAD', murk: 'START: DROP A WALL', fizz: 'START: TELEPORT' };
 	const TWIST_LABEL = { pack: 'PACK', procedural: 'PROC', shifting: 'SHIFT', mayhem: 'MAYHM', darkness: 'DARK', escape: 'ESC' };
 
 	const app = {
 		state: 'attract', t: 0, at: 0, credits: 0, paused: false,
-		modeIdx: 0, customSel: 0, custom: { pack: false, procedural: false, shifting: true, mayhem: true, darkness: false, escape: false },
+		modeIdx: 0, customSel: 0, hunterSel: 0, ability: false, custom: { pack: false, procedural: false, shifting: true, mayhem: true, darkness: false, escape: false },
 		game: null, run: null, runs: [], demo: null, demoMode: 0, result: null, error: '',
 		initials: ['A', 'A', 'A'], initialsIdx: 0, initialsT: 0, boardMode: 'classic', boardT: 0, highlight: null,
 		boards: {}, daily: null, crt: true, curve: true
@@ -122,7 +124,7 @@
 		const mode = currentMode();
 		app.state = 'starting';
 		app.error = '';
-		Page.ready().then(function () { return api('/api/run', { mode: mode, twists: mode === 'custom' ? customTwists() : '' }); }).then(function (j) {
+		Page.ready().then(function () { return api('/api/run', { mode: mode, twists: mode === 'custom' ? customTwists() : (mode === 'hunter' ? M.GANG[app.hunterSel] : '') }); }).then(function (j) {
 			app.run = j;
 			panelMode = j.mode; // the Hall of Fame follows the mode being played
 			refreshPanel();
@@ -231,6 +233,7 @@
 	function onStart() {
 		Sfx.unlock();
 		if (app.state === 'play' && app.paused) { setPaused(false); return; }
+		if (app.state === 'play' && app.game && app.game.cfg.hunter) { app.ability = true; return; }
 		if (app.state === 'attract' || app.state === 'board') { onCoin(); return; }
 		if (app.state === 'select') {
 			if (currentMode() === 'custom' && app.customSel > 0) {
@@ -262,6 +265,9 @@
 			if (d === 1 || d === 3) {
 				app.modeIdx = (app.modeIdx + (d === 1 ? -1 : 1) + M.MODES.length) % M.MODES.length;
 				app.customSel = 0;
+				Sfx.play('select');
+			} else if (currentMode() === 'hunter') {
+				app.hunterSel = (app.hunterSel + (d === 2 ? -1 : 1) + M.GANG.length) % M.GANG.length;
 				Sfx.play('select');
 			} else if (currentMode() === 'custom') {
 				app.customSel = (app.customSel + (d === 2 ? -1 : 1) + M.TWISTS.length + 1) % (M.TWISTS.length + 1);
@@ -332,8 +338,10 @@
 			if (app.paused) return;
 			const g = app.game;
 			const d = BOT ? botDir(g, BOT_DIE > 0 && g.tick > BOT_DIE * 60) : Input.current();
-			logInput(d);
-			M.step(g, d);
+			const v = d | (app.ability ? 8 : 0); // bit 8: hunter ability pressed this tick
+			app.ability = false;
+			logInput(v);
+			M.step(g, v);
 			playEvents(g.events);
 			updateSiren(g);
 			if (g.over) finishRun();
@@ -466,6 +474,13 @@
 				const xx = 16 + (i % 4) * 50, yy = 220 + Math.floor(i / 4) * 12;
 				Font.draw(x, (i === app.customSel ? '>' : ' ') + o, xx, yy, i === 0 ? '#ffd34a' : (on ? '#36f0c8' : '#55577a'));
 			});
+		}
+		if (mode === 'hunter') {
+			M.GANG.forEach(function (k, i) {
+				const sel = i === app.hunterSel;
+				Font.draw(x, (sel ? '>' : ' ') + R.CAST[k].name, 16 + i * 50, 220, sel ? R.CAST[k].color : '#55577a');
+			});
+			Font.center(x, ABILITY_INFO[M.GANG[app.hunterSel]], 233, '#ffffff');
 		}
 		if (app.error) Font.center(x, app.error, 246, '#ff3355');
 		Font.center(x, app.state === 'starting' ? 'CONNECTING...' : 'PRESS START', 260, blink(30) ? '#ffd34a' : '#888aa8');

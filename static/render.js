@@ -80,7 +80,7 @@ const Render = (function () {
 		['#ff4f6a', '#1f060a'], ['#9b7bff', '#0e0920'], ['#4fffc4', '#03190f'], ['#ffe94f', '#1c1a04']
 	];
 
-	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', escape: 'ESCAPE', survival: 'SURVIVAL', daily: 'DAILY', custom: 'CUSTOM' };
+	const MODE_NAMES = { classic: 'CLASSIC', pack: 'MAZE PACK', shifting: 'SHIFTING', procedural: 'PROCEDURAL', mayhem: 'MAYHEM', darkness: 'DARKNESS', escape: 'ESCAPE', survival: 'SURVIVAL', hunter: 'HUNTER', daily: 'DAILY', custom: 'CUSTOM' };
 
 	let low, lx, out, gl = null, glProg = null, glTex = null, ctx2d = null;
 	let crt = true, curve = true;
@@ -359,7 +359,31 @@ const Render = (function () {
 		if (mode === 'sleep' && Math.floor(t / 30) % 2) Font.draw(lx, 'Z', x + 3, y - 7, '#d0965a');
 	}
 
+	/* hunter: the player is a gang member, the BYTEs flee (and turn red and chase after a pill) */
+	function drawHunt(g, t) {
+		g.blocks.forEach(function (b) {
+			const px = b.x * 8, py = OY + b.y * 8;
+			lx.fillStyle = b.t < 60 && Math.floor(t / 4) % 2 ? '#ffffff' : '#b06bff';
+			lx.fillRect(px, py, 8, 8);
+			lx.fillStyle = '#1a0a2e';
+			lx.fillRect(px + 2, py + 2, 4, 4);
+		});
+		const angry = g.frightT > 0 && !(g.frightT < 120 && Math.floor(g.frightT / 12) % 2);
+		g.prey.forEach(function (p) {
+			if (p.caught) return;
+			if (p.dir === M.LEFT || p.dir === M.RIGHT) p.face = p.dir;
+			const frame = p.munch > 0 ? Math.floor(t / 3) % 4 : (p.dir ? Math.floor(t / 4) % 4 : 1);
+			drawSprite(heroSprite(frame, p.dir, angry ? '#ff3355' : undefined), sx(p.x), OY + sx(p.y) - 6, (p.face || M.LEFT) === M.LEFT);
+		});
+		const h = g.hero, look = h.dir || M.LEFT;
+		let mode = 'normal';
+		if (g.phase === 'dying') mode = 'eyes';
+		else if (g.frightT > 0) mode = g.frightT < 120 && Math.floor(g.frightT / 12) % 2 ? 'flash' : 'fright';
+		drawSprite(chaserSprite(g.cfg.member, Math.floor(t / 8) % 2, look, mode), sx(h.x), OY + sx(h.y) - 6, false);
+	}
+
 	function drawActors(g, t) {
+		if (g.cfg.hunter) { drawHunt(g, t); return; }
 		const h = g.hero, hx = sx(h.x), hy = OY + sx(h.y);
 		if (g.fruit) lx.drawImage(itemSprite(g.fruit.kind), sx(g.fruit.x) - 5, OY + sx(g.fruit.y) - 5);
 		if (g.pickup) {
@@ -431,7 +455,10 @@ const Render = (function () {
 		Font.draw(lx, his, 136 - his.length * 8, 9, '#ffffff');
 		if (label) Font.draw(lx, label, W - 4 - label.length * 8, 9, '#3ff0ff');
 		if (!g) return;
-		for (let i = 0; i < Math.min(g.lives - 1, 5); i++) lx.drawImage(heroSprite(1, M.RIGHT), 8 + i * 17, H - 16, 16, 16);
+		for (let i = 0; i < Math.min(g.lives - 1, 5); i++) {
+			if (g.cfg.hunter) lx.drawImage(chaserSprite(g.cfg.member, 0, M.RIGHT, 'normal'), 9 + i * 17, H - 15);
+			else lx.drawImage(heroSprite(1, M.RIGHT), 8 + i * 17, H - 16, 16, 16);
+		}
 		let x = W - 14;
 		for (let l = g.level; l >= Math.max(1, g.level - 6); l--) {
 			lx.drawImage(itemSprite(M.bonusFor(l)[0]), x, H - 13);
@@ -441,6 +468,12 @@ const Render = (function () {
 			const left = String(M.escapeTime(g));
 			Font.draw(lx, 'T', 88, H - 12, '#ff4fd8');
 			Font.draw(lx, left, 98, H - 12, M.escapeTime(g) < 20 && Math.floor(t / 15) % 2 ? '#ff3355' : '#ffd34a');
+		}
+		if (g.cfg.hunter && g.prey) {
+			// ability: name when ready, seconds of cooldown otherwise. RAZOR's speed is always on
+			const name = { razor: 'FAST', vex: 'DASH', murk: 'WALL', fizz: 'WARP' }[g.cfg.member];
+			if (g.abil > 0) Font.draw(lx, String(Math.ceil(g.abil / M.TPS)), 88, H - 12, '#55577a');
+			else Font.draw(lx, name, 88, H - 12, CAST[g.cfg.member].color);
 		}
 		if (g.cfg.survival) {
 			const s = Math.floor(g.survT / M.TPS);
