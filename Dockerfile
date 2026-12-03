@@ -21,7 +21,7 @@ ENV MAZE_DB=/data/maze.db
 ENV MAZE_QJS=/usr/bin/qjs
 ENV PYTHONUNBUFFERED=1
 # Run as an unprivileged user that owns only the data directory
-RUN adduser -D -u 10001 app && mkdir -p /data && chown app:app /data
+RUN adduser -D -u 10104 app && mkdir -p /data && chown app:app /data
 
 EXPOSE 20022
 

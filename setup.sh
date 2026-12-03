@@ -16,6 +16,11 @@ fi
 docker run -d \
 	--name acidmaze \
 	--restart unless-stopped \
+	--cap-drop ALL \
+	--security-opt no-new-privileges \
+	--read-only \
+	--tmpfs /tmp \
+	--tmpfs /home/app:uid=10104,gid=10104 \
 	-p ${MAZE_BIND:-127.0.0.1}:20022:20022 \
 	-e MAZE_PROXIES=${MAZE_PROXIES:-1} \
 	-v acidmaze_data:/data \
