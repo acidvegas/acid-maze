@@ -96,6 +96,13 @@ const Input = (function () {
 			else if (/^Key[A-Z]$|^Digit[0-9]$/.test(e.code)) emit('char', e.code.slice(-1));
 		});
 		initStick(document.querySelector('.room'), screen, document.getElementById('thumbstick'));
+		const remote = new URLSearchParams(location.search).get('remote'); // TV remote mode, ?remote=1 turns it on and ?remote=0 off, remembered in this browser
+		if (remote !== null) localStorage.setItem('acid-maze-remote', remote);
+		if (localStorage.getItem('acid-maze-remote') === '1') { // An air mouse click anywhere off the buttons works like a tap on the screen
+			document.addEventListener('click', function (e) {
+				if (!e.target.closest('button, a, input, select, .table-wrap, .boards, .account-menu')) emit('tap');
+			});
+		}
 		document.querySelectorAll('[data-act]').forEach(function (b) {
 			b.addEventListener('click', function (e) { e.preventDefault(); b.blur(); emit(b.dataset.act); });
 		});
